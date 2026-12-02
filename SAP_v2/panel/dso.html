@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta name="color-scheme" content="light">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel operatora DSO – SAP</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 6h3l4-3v10L5 10H2z' fill='%233498db'/%3E%3C/svg%3E">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        :root { --bg: #f2f4f8; --panel: #ffffff; --line: #dde2ea; --text: #1f2633; --muted: #5f6b7d;
+                --accent: #1e6fd9; --danger: #d63031; --warning: #b7791f; --success: #1e9e57;
+                --field: #f7f9fc; --border: #c9d1dd; }
+        /* motyw JASNY (v2.1) */
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; -webkit-text-size-adjust: 100%; }
+        .wrap { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr 360px; gap: 20px; }
+        .full { grid-column: 1 / -1; }
+        .wrap > * { min-width: 0; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 3px rgba(31, 38, 51, 0.06); }
+        h1 { font-size: 1.15rem; margin: 0; }
+        h2 { font-size: 0.95rem; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+        h3 { font-size: 0.85rem; margin: 16px 0 8px; color: var(--muted); }
+        a { color: var(--accent); }
+        button { font-family: inherit; }
+        .muted { color: var(--muted); font-size: 0.85rem; }
+
+        /* --- pasek sesji --- */
+        .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; font-size: 0.85rem; }
+        .bar .grow { flex: 1; }
+        .vol-top { display: inline-flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); padding: 4px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--field); }
+        .vol-top input { width: 130px; accent-color: #8e44ad; }
+        .vol-top b { color: var(--text); min-width: 22px; text-align: right; }
+        .role { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: bold; background: #e8ecf2; color: #3b4556; }
+        .role.admin { background: #efe3f7; color: #7b2fa6; }
+        .role.serwis { background: #fdf2d6; color: #8a5a00; }
+        .btn { background: #fff; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; font-size: 0.85rem; cursor: pointer; }
+        .btn:hover:not(:disabled) { border-color: var(--accent); }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: bold; }
+        .btn.danger { color: var(--danger); border-color: rgba(214, 48, 49, 0.45); }
+        .btn.stop { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: bold; font-size: 1.05rem; padding: 12px 22px; }
+
+        /* --- blokada / komunikaty --- */
+        .banner { display: none; border-radius: 10px; padding: 12px 16px; font-weight: bold; }
+        .banner.show { display: block; }
+        .banner.alarm { background: #fdecec; border: 1px solid var(--danger); color: #b02a2a; animation: pulse 1.2s infinite; text-decoration: none; cursor: pointer; }
+        .banner.alarm.show { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; justify-content: space-between; }
+        .banner.alarm .ban-btn { background: var(--danger); color: #fff; border-radius: 8px; padding: 8px 16px; white-space: nowrap; }
+        .banner.alarm:hover .ban-btn { filter: brightness(1.1); }
+        .banner.offline { background: #fff6e0; border: 1px solid #e0b252; color: #7a4f00; }
+        @keyframes pulse { 50% { background: #f8c9c9; } }
+
+        /* --- odtwarzacz --- */
+        .player { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; }
+        .player .now { flex: 1; min-width: 220px; }
+        .now .big { font-size: 1.25rem; font-weight: bold; margin: 2px 0 4px; }
+        .now .big.playing { color: var(--success); }
+        .now .big.system { color: var(--danger); }
+        .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; margin-right: 6px; vertical-align: -1px; }
+        .eq i { width: 3px; background: currentColor; animation: eq 0.9s infinite ease-in-out; }
+        .eq i:nth-child(2) { animation-delay: 0.2s; } .eq i:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes eq { 0%, 100% { height: 3px; } 50% { height: 14px; } }
+        .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.85rem; }
+        .facts span:nth-child(odd) { color: var(--muted); }
+        .last { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--line); font-size: 0.88rem; }
+        .last .hd { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+        .last .tx { margin-top: 2px; }
+        .last .wy { font-weight: bold; }
+        .last.ok .wy { color: var(--success); } .last.bad .wy { color: var(--danger); } .last.wait .wy { color: var(--warning); }
+        .last[hidden] { display: none; }
+
+        /* --- komunikaty --- */
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+        .chip { background: #fff; border: 1px solid var(--border); color: var(--muted); border-radius: 14px; padding: 4px 12px; font-size: 0.8rem; cursor: pointer; }
+        .chip.on { border-color: var(--accent); color: var(--accent); background: #e6f0fd; font-weight: bold; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+        .tile { text-align: left; background: var(--field); border: 1px solid var(--line); border-left: 4px solid #8a94a6; border-radius: 10px; padding: 10px 12px; cursor: pointer; color: var(--text); min-height: 74px; }
+        .tile:hover:not(:disabled) { border-color: var(--accent); }
+        .tile:disabled { opacity: 0.4; cursor: not-allowed; }
+        .tile .nm { font-weight: bold; font-size: 0.95rem; display: block; }
+        .tile .meta { font-size: 0.75rem; color: var(--muted); display: block; margin-top: 4px; }
+        .tile.playing { box-shadow: 0 0 0 2px var(--success); }
+        .k-EWAKUACJA { border-left-color: var(--danger); }
+        .k-SYSTEMOWE { border-left-color: #e67e22; }
+        .k-SERWISOWE { border-left-color: #e1b12c; }
+        .k-CODZIENNE { border-left-color: var(--accent); }
+        .k-MUZYKA { border-left-color: #8e44ad; }
+        .k-INNE { border-left-color: #8a94a6; }
+        .tile .para { display: inline-block; font-size: 0.68rem; font-weight: bold; background: #e6f0fd; color: var(--accent); border-radius: 6px; padding: 0 5px; margin-left: 4px; }
+        .empty { color: var(--muted); font-size: 0.85rem; padding: 6px 0; }
+
+        /* --- ustawienia i katalog --- */
+        .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+        select, input[type=text], input[type=number] { background: #fff; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 0.9rem; font-family: inherit; }
+        input[type=range] { width: 180px; }
+        .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+        .seg button { background: #fff; color: var(--muted); border: none; padding: 7px 14px; cursor: pointer; font-size: 0.85rem; }
+        .seg button.on { background: var(--accent); color: #fff; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+        th { color: var(--muted); font-weight: normal; font-size: 0.78rem; }
+        td input[type=text] { width: 100%; min-width: 140px; }
+        td select { padding: 5px 6px; }
+        tr.off td { opacity: 0.55; }
+        .tbl-wrap { overflow-x: auto; }
+
+        /* --- dziennik --- */
+        .log { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; font-size: 0.82rem; }
+        .log li { padding: 7px 4px; border-bottom: 1px solid var(--line); }
+        .log .t { color: var(--muted); font-size: 0.75rem; display: block; }
+        .log .a { font-weight: bold; }
+        .log li.central .a { color: var(--accent); }
+        .log li.reject .a { color: var(--danger); }
+
+        /* --- okno potwierdzenia --- */
+        dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; box-shadow: 0 10px 40px rgba(31, 38, 51, 0.25); width: min(460px, 92vw); }
+        dialog::backdrop { background: rgba(31, 38, 51, 0.45); }
+        dialog h3 { margin: 0 0 4px; color: var(--text); font-size: 1.1rem; }
+        dialog .warn { background: #fdecec; border: 1px solid var(--danger); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 0.88rem; }
+        .btn.confirm { width: 100%; background: var(--danger); border-color: var(--danger); color: #fff; font-weight: bold; font-size: 1.1rem; padding: 16px 12px; border-radius: 10px; letter-spacing: 0.02em; }
+        .btn.confirm:hover { filter: brightness(1.08); }
+        .petla-info { margin-top: 14px; font-weight: bold; }
+        /* katalog: kolor kategorii (jak kafelki) + sortowanie po kliknieciu w naglowek */
+        #kat td:first-child { border-left: 4px solid #8a94a6; font-weight: bold; padding-left: 8px; }
+        #kat tr.kr-EWAKUACJA td:first-child { border-left-color: var(--danger); }
+        #kat tr.kr-SYSTEMOWE td:first-child { border-left-color: #e67e22; }
+        #kat tr.kr-SERWISOWE td:first-child { border-left-color: #e1b12c; }
+        #kat tr.kr-CODZIENNE td:first-child { border-left-color: var(--accent); }
+        #kat tr.kr-MUZYKA td:first-child { border-left-color: #8e44ad; }
+        #kat tr.nowy td { background: var(--bg); }
+        #ods-nr { max-width: 100%; min-width: 0; }
+        .ek { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 12px; }
+        .ek label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+        .ek .szer { grid-column: 1 / -1; }
+        .ek .ek-ch { display: flex; gap: 18px; align-items: center; grid-column: 1 / -1; }
+        .ek .ek-ch label { flex-direction: row; align-items: center; color: var(--text); font-size: 0.9rem; }
+        #dlg-kat { width: min(520px, 94vw); }
+        #kat td .ic { border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 4px 9px; cursor: pointer; font-size: 0.85rem; }
+        #kat td .ic:hover { border-color: var(--accent); }
+        #kat td .ic.del { color: var(--danger); }
+        #kat td.ok { color: var(--success); font-weight: bold; }
+        .imp tr.nowe td { background: #e8f7ee; }
+        .imp tr.pom td { background: #f1f3f6; color: var(--muted); }
+        .imp { margin: 10px 0 14px; padding: 12px; border: 1px dashed var(--border); border-radius: 10px; background: var(--field); }
+        .imp tr.blad td { background: #fdecec; }
+        .imp tr.akt td { background: #fff6e0; }
+        .imp td.st { font-size: 0.8rem; }
+        th.sort { cursor: pointer; user-select: none; white-space: nowrap; }
+        th.sort:hover { color: var(--accent); }
+        th.sort.on { color: var(--accent); font-weight: bold; }
+        /* ===== muzyka: odtwarzacz + kreator playlist (3 kolumny, przeciagnij i upusc) ===== */
+        .gracz { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding: 12px 16px; border-radius: 12px;
+                 background: linear-gradient(90deg, #f4ecfa, #eef3fb); border: 1px solid #e2d2f0; margin-bottom: 14px; }
+        .gracz .tyt { flex: 1; min-width: 220px; }
+        .gracz .tyt b { font-size: 1.05rem; display: block; }
+        .ster { display: flex; align-items: center; gap: 6px; }
+        .ib { position: relative; width: 40px; height: 40px; border-radius: 50%; border: none; background: transparent; color: #3b4556; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+        .ib:hover:not(:disabled) { background: rgba(31, 38, 51, 0.07); }
+        .ib:disabled { opacity: 0.35; cursor: not-allowed; }
+        .ib svg { width: 22px; height: 22px; fill: currentColor; }
+        .ib.graj { width: 50px; height: 50px; background: #8e44ad; color: #fff; }
+        .ib.graj:hover:not(:disabled) { background: #7d3c98; }
+        .ib.graj svg { width: 26px; height: 26px; }
+        .ib.tryb.on { color: #8e44ad; }
+        .ib.tryb.on::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #8e44ad; }
+        .kreator { display: grid; grid-template-columns: 220px 1fr 260px; gap: 14px; align-items: start; }
+        .kreator { user-select: none; -webkit-user-select: none; }
+        .kreator input { user-select: text; -webkit-user-select: text; }
+        .kol { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--field); min-height: 260px; }
+        .kol h4 { margin: 0 0 8px; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 6px; }
+        .kol h4 .grow { flex: 1; }
+        .pll { list-style: none; margin: 0; padding: 0; }
+        .pll li { display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+        .pll li:hover { background: #fff; }
+        .pll li.on { background: #fff; box-shadow: inset 3px 0 0 #8e44ad; font-weight: bold; }
+        .pll li .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pll li small { color: var(--muted); font-weight: normal; }
+        .ut { list-style: none; margin: 0; padding: 0; min-height: 120px; }
+        .ut li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; font-size: 0.88rem; }
+        .ut li[draggable="true"] { cursor: grab; }
+        .ut li.gra { border-color: #8e44ad; box-shadow: inset 3px 0 0 #8e44ad; }
+        .ut li .uchwyt { color: #b5bcc8; font-size: 1rem; }
+        .ut li .n { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+        .ut li .n .au { display: block; font-size: 0.76rem; color: var(--muted); }
+        .ut li .n .nr { color: var(--muted); font-size: 0.76rem; margin-right: 4px; }
+        .ut li .n small { color: var(--muted); }
+        .ut li .x { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 1rem; padding: 0 4px; }
+        .ut li .x:hover { color: var(--danger); }
+        .ut li.juz { opacity: 0.45; cursor: default; }
+        .ut li.dragging { opacity: 0.4; }
+        .ut.cel { outline: 2px dashed #c9b3dd; outline-offset: 2px; border-radius: 8px; }
+        .ut .wstaw { height: 3px; background: #8e44ad; border-radius: 2px; margin: 2px 0 6px; padding: 0; border: none; }
+        .ut .pusto { color: var(--muted); font-size: 0.85rem; border: 2px dashed var(--line); background: transparent; justify-content: center; padding: 26px 10px; text-align: center; }
+        .strz { display: none; }
+        @media (hover: none) { .strz { display: inline-flex; gap: 2px; } .strz button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 0 6px; } }
+        .zapis { font-size: 0.75rem; color: var(--success); min-width: 70px; text-align: right; }
+        @media (max-width: 1000px) { .kreator { grid-template-columns: 1fr; } .kol { min-height: 0; } }
+        .btn.muz { border-color: #8e44ad; color: #8e44ad; font-weight: bold; }
+        .ust-grid { display: grid; grid-template-columns: 170px 1fr; gap: 12px 14px; align-items: center; max-width: 720px; }
+        .ust-grid > * { justify-self: start; }
+        dialog .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2633; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; z-index: 100; }
+        .toast.error { background: #b02a2a; }
+
+        @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } body { padding: 10px; } .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .ust-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+    <div class="card full bar">
+        <h1>🔊 Panel operatora DSO</h1>
+        <span class="grow"></span>
+        <label class="vol-top" title="Głośność muzyki (tło). Komunikaty i alarmy mają własne poziomy.">
+            <span>♪ Głośność muzyki</span>
+            <input type="range" id="vol-muz" min="0" max="30" step="1" disabled>
+            <b id="vol-muz-v">–</b>
+        </label>
+        <span class="muted">Zalogowany: <b id="me">…</b> <span id="me-role" class="role">…</span></span>
+        <a class="btn" href="/">← Panel centrali</a>
+        <a class="btn" id="link-konta" href="/konta" hidden>Konta</a>
+        <button class="btn danger" id="logout" type="button">Wyloguj</button>
+    </div>
+
+    <a id="ban-alarm" class="banner alarm full" href="/" title="Przejdź do panelu centrali">⚠ ALARM W CENTRALI — komunikaty ręczne są zablokowane. Ewakuację prowadzi centrala.
+        <span class="ban-btn">Przejdź do alarmu →</span></a>
+    <div id="ban-offline" class="banner offline full"></div>
+
+    <div class="card full">
+        <h2>Odtwarzacz</h2>
+        <div class="player">
+            <div class="now">
+                <div class="muted">Teraz</div>
+                <div id="now" class="big">—</div>
+                <div id="now-sub" class="muted"></div>
+            </div>
+            <div class="facts">
+                <span>Centrala</span><span id="f-centrala">…</span>
+                <span>Stan</span><span id="f-stan">…</span>
+                <span>Wersja</span><span id="f-wersja">…</span>
+                <span>Głośność</span><span id="f-vol">…</span>
+            </div>
+            <button id="stop" class="btn stop" type="button" disabled>■ STOP</button>
+        </div>
+        <div id="last" class="last" hidden>
+            <div class="hd" id="last-hd"></div>
+            <div class="tx"><span id="last-op"></span> → <span class="wy" id="last-wy"></span></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Komunikaty</h2>
+        <div class="chips" id="chips"></div>
+        <div id="kom"></div>
+    </div>
+
+    <div class="card">
+        <h2>Dziennik DSO</h2>
+        <ul class="log" id="log"><li class="muted">Ładowanie…</li></ul>
+    </div>
+
+    <div class="card full" id="sec-muz">
+        <h2>Muzyka i playlisty</h2>
+        <div class="gracz">
+            <div class="tyt"><span class="muted" id="g-stan">Odtwarzacz muzyki</span><b id="g-tytul">Cisza</b><span class="muted" id="g-info">Wybierz playlistę i naciśnij ▶</span></div>
+            <div class="ster">
+                <button class="ib tryb" id="g-los" type="button" title="Odtwarzanie losowe" aria-label="Losowo"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg></button>
+                <button class="ib" id="g-prev" type="button" title="Poprzedni (po 3 s: od początku utworu)" aria-label="Poprzedni"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+                <button class="ib graj" id="g-graj" type="button" title="Odtwórz / pauza" aria-label="Odtwórz"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+                <button class="ib" id="g-next" type="button" title="Następny utwór" aria-label="Następny"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+                <button class="ib tryb" id="g-rep" type="button" title="Powtarzanie playlisty" aria-label="Powtarzaj"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg></button>
+                <button class="ib" id="g-stop" type="button" title="Zatrzymaj muzykę" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+            </div>
+        </div>
+        <div class="kreator">
+            <div class="kol">
+                <h4><span class="grow">Playlisty</span><button class="btn muz" id="pl-nowa" type="button" style="padding:3px 10px">＋ Nowa</button></h4>
+                <ul class="pll" id="pll"></ul>
+            </div>
+            <div class="kol" id="kol-pl">
+                <h4><span class="grow" id="pl-tyt">Playlista</span><span class="zapis" id="pl-zapis"></span></h4>
+                <div id="pl-otwarta" hidden>
+                    <div class="row">
+                        <input type="text" id="pl-nazwa" maxlength="40" placeholder="Nazwa playlisty" style="flex:1;min-width:160px">
+                        <select id="pl-sort" title="Kolejność odtwarzania">
+                            <option value="0">Kolejność własna</option><option value="1">Wg nazwy</option>
+                            <option value="2">Wg numeru</option><option value="3">Wg daty dodania</option>
+                        </select>
+                    </div>
+                    <ul class="ut" id="pl-ut"></ul>
+                    <div class="row">
+                        <button class="btn muz" id="pl-graj" type="button">▶ Odtwórz playlistę</button>
+                        <span class="grow" style="flex:1"></span>
+                        <button class="btn danger" id="pl-usun" type="button">Usuń playlistę</button>
+                    </div>
+                </div>
+                <div class="empty" id="pl-brak">Wybierz playlistę z lewej albo utwórz nową.</div>
+            </div>
+            <div class="kol">
+                <h4><span class="grow">Utwory</span>
+                    <select id="ut-sort" title="Sortowanie utworów" style="padding:3px 6px;font-size:0.78rem"><option value="1">Wg tytułu</option><option value="3">Wg autora</option><option value="2">Wg numeru</option></select></h4>
+                <ul class="ut" id="ut-lista"></ul>
+                <div class="muted" style="font-size:0.78rem">Przeciągnij utwór na playlistę (albo ＋). Utwory to nagrania z kategorii Muzyka w katalogu.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card full" id="sec-ust" hidden>
+        <h2>Ustawienia DSO <span class="muted">(serwis, administrator — tylko w czuwaniu)</span></h2>
+        <div class="ust-grid">
+            <span class="muted">Język komunikatów</span>
+            <span class="seg" id="seg-jez"><button data-v="PL" type="button">PL</button><button data-v="EN" type="button">EN</button><button data-v="PL+EN" type="button">PL+EN</button></span>
+            <span class="muted">Głos komunikatu</span>
+            <span class="seg" id="seg-glos"><button data-v="K" type="button">Kobieta</button><button data-v="M" type="button">Mężczyzna</button></span>
+            <span class="muted">Głośność komunikatów</span>
+            <span><input type="range" id="vol" min="0" max="30" step="1"> <b id="vol-v">–</b> <span class="muted">dzwonek, katering, prace serwisowe…</span></span>
+            <span class="muted">Głośność alarmu</span>
+            <span><input type="range" id="vol-al" min="0" max="30" step="1"> <b id="vol-al-v">–</b> <span class="muted" id="vol-al-info">ewakuacja, odwołanie, TEST DSO — ustawia administrator</span></span>
+            <span></span>
+            <span><button class="btn primary" id="zapisz-ust" type="button">Zapisz ustawienia</button></span>
+        </div>
+        <p class="muted">Domyślnie centrala odtwarza nagrania <b>PL, Mężczyzna</b> (pliki 0001–0005).</p>
+        <div class="row">
+            <span class="muted" style="width:170px">Odsłuch testowy</span>
+            <select id="ods-nr"></select>
+            <button class="btn" id="ods" type="button">▶ Odsłuchaj (×1)</button>
+            <span class="muted">także nagrania wyłączone — np. sprawdzenie nowego pliku przed włączeniem</span>
+        </div>
+        <div class="muted" id="ust-info"></div>
+
+        <h3>Katalog nagrań</h3>
+        <div class="row">
+            <button class="btn" id="imp-szablon" type="button">⬇ Szablon pliku (CSV dla Excela)</button>
+            <label class="btn" for="imp-plik" style="cursor:pointer">⬆ Wczytaj z pliku CSV…</label>
+            <button class="btn" id="imp-eksport" type="button">⤓ Eksport katalogu (CSV)</button>
+            <input type="file" id="imp-plik" accept=".csv,text/csv,text/plain" hidden>
+            <span class="muted">Wiele nagrań naraz: uzupełnij szablon w Excelu, zapisz jako „CSV UTF-8” i wczytaj. Eksport = kopia zapasowa całego katalogu.</span>
+        </div>
+        <div class="imp" id="imp" hidden>
+            <div class="row"><b id="imp-tyt"></b><span class="grow" style="flex:1"></span>
+                <label class="muted"><input type="checkbox" id="imp-nadpisz"> aktualizuj nagrania, które już są w katalogu</label></div>
+            <div class="tbl-wrap"><table><thead><tr><th>Wiersz</th><th>Nr</th><th>Nazwa / tytuł</th><th>Autor</th><th>Kategoria</th><th>Język·głos</th><th>Powt.</th><th>Stan</th></tr></thead><tbody id="imp-tab"></tbody></table></div>
+            <div class="row" style="margin-top:8px">
+                <button class="btn primary" id="imp-ok" type="button">Importuj</button>
+                <button class="btn" id="imp-anuluj" type="button">Anuluj</button>
+                <span class="muted" id="imp-info"></span>
+            </div>
+        </div>
+        <div class="muted" style="margin-bottom:8px">Plik na karcie SD: <code>/MP3/00NN.mp3</code> (NN = numer). Pliki 1–20 używa sama centrala (alarm, odwołanie, testy) — można je wyłączyć, ale nie usunąć.
+            „Ostrzeżenie” = potwierdzenie dużym przyciskiem przed odtworzeniem. Muzykę (tło) przerywa każdy komunikat.</div>
+        <div class="row"><button class="btn primary" id="kat-dodaj" type="button">＋ Dodaj nagranie</button></div>
+        <div class="tbl-wrap">
+            <table>
+                <thead><tr id="kat-hd"><th class="sort" data-s="nr">Nr</th><th class="sort" data-s="nazwa">Nazwa / tytuł</th><th class="sort" data-s="jezyk">Język · głos / autor</th><th class="sort" data-s="kategoria">Kategoria</th><th class="sort" data-s="powt">Powt.</th><th class="sort" data-s="ostrzezenie">Ostrz.</th><th class="sort" data-s="aktywny">Aktywny</th><th></th></tr></thead>
+                <tbody id="kat"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<dialog id="dlg-kat">
+    <h3 id="ek-tytul">Nagranie</h3>
+    <div class="ek">
+        <label>Numer pliku<input type="number" id="ek-nr" min="1" max="999"></label>
+        <label>Kategoria<select id="ek-kat"></select></label>
+        <label class="szer">Nazwa / tytuł<input type="text" id="ek-nazwa" maxlength="60"></label>
+        <label class="szer" id="ek-autor-l">Autor / wykonawca<input type="text" id="ek-autor" maxlength="60"></label>
+        <label id="ek-jez-l">Język (PL, EN, IT…)<input type="text" id="ek-jez" maxlength="3" list="ek-jezyki" placeholder="—"></label>
+        <label id="ek-glos-l">Głos<select id="ek-glos"><option value="">—</option><option value="M">Mężczyzna</option><option value="K">Kobieta</option></select></label>
+        <label>Powtórzenia<select id="ek-powt"></select></label>
+        <span class="ek-ch"><label><input type="checkbox" id="ek-ostrz"> Ostrzeżenie</label><label><input type="checkbox" id="ek-akt"> Aktywny</label></span>
+    </div>
+    <datalist id="ek-jezyki"><option value="PL"><option value="EN"><option value="DE"><option value="IT"><option value="FR"><option value="UA"></datalist>
+    <div class="muted" id="ek-info"></div>
+    <div class="actions">
+        <button class="btn danger" id="ek-usun" type="button" style="margin-right:auto">Usuń</button>
+        <button class="btn" id="ek-anuluj" type="button">Anuluj</button>
+        <button class="btn primary" id="ek-zapisz" type="button">Zapisz</button>
+    </div>
+</dialog>
+
+<dialog id="dlg">
+    <h3 id="dlg-tytul"></h3>
+    <div class="muted" id="dlg-info"></div>
+    <div class="row" id="dlg-powt-row" style="margin-top:14px">
+        <span class="muted">Powtórzenia</span>
+        <select id="dlg-powt"></select>
+    </div>
+    <div class="petla-info" id="dlg-petla" hidden>Odtwarzanie w pętli — do STOP albo do alarmu centrali.</div>
+    <div class="warn" id="dlg-warn" hidden><div id="dlg-warn-txt"></div></div>
+    <button class="btn confirm" id="dlg-potw" type="button" hidden>⚠ POTWIERDZAM ODTWORZENIE KOMUNIKATU</button>
+    <div class="actions">
+        <button class="btn" id="dlg-nie" type="button">Anuluj</button>
+        <button class="btn primary" id="dlg-tak" type="button">▶ Odtwórz</button>
+    </div>
+</dialog>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+    // =============================================================
+    //  PANEL OPERATORA DSO (v2.8)
+    //  Polecenia: /api/dso/* (worker sprawdza role, zapisuje audyt,
+    //  przekazuje do centrali przez sap/in/dso). Stan odtwarzacza:
+    //  sap/out/dso (retained) - wynik polecenia po jego numerze (id = numer wpisu audytu).
+    // =============================================================
+    const PANEL_WERSJA = "2.8";
+    const KATEGORIE = { EWAKUACJA: "Alarm ewakuacja", SYSTEMOWE: "Systemowe", SERWISOWE: "Serwisowe", CODZIENNE: "Własne", MUZYKA: "Muzyka", INNE: "Inne" };   // CODZIENNE = "Własne" (klucz w bazie bez zmian)
+    // Pasma priorytetow (v2.5): 0-2 nadaje admin w katalogu, 3-6 zarezerwowane
+    const PRIO = { 0: "tło – muzyka (panel DSO)", 1: "komunikat (panel DSO)", 2: "TEST DSO (menu centrali)",
+                   3: "ewakuacja uruchomiona z panelu DSO", 4: "odwołanie alarmu (centrala)", 5: "ALARM – ewakuacja (centrala)" };
+    const PRIO_Z_PANELU = [0, 1, 3];
+    const TRYBY = { 0: "po kolei, w pętli", 1: "po kolei, raz", 2: "losowo, w pętli" };
+    const JEZYKI = ["PL", "EN", "PL+EN"];
+    const STANY = { 0: "CZUWANIE", 1: "ALARM I STOPNIA", 2: "WERYFIKACJA", 3: "ALARM II STOPNIA", 4: "AWARIA", 5: "TEST DSO", 6: "ODDYMIANIE", 7: "CZUWANIE (menu)" };
+    const WYNIKI = {
+        OK: [true, "Centrala przyjęła polecenie."],
+        ALARM: [false, "Odrzucone — centrala jest w stanie alarmu."],
+        PRIORYTET: [false, "Odrzucone — trwa ważniejszy komunikat (o wyższym priorytecie). Spróbuj po jego zakończeniu."],
+        CISZA: [false, "Nic nie jest odtwarzane."],
+        NIE_RECZNY: [false, "Gra komunikat systemowy centrali — z panelu DSO można zatrzymać tylko komunikaty z panelu."],
+        STAN: [false, "Odrzucone — ustawienia można zmieniać tylko w czuwaniu."],
+        BLAD: [false, "Centrala nie mogła wykonać polecenia (kolejka odtwarzacza)."],
+        FORMAT: [false, "Centrala odrzuciła polecenie jako niepoprawne (niezgodne wersje panelu i centrali?)."],
+        NIE_LISTA: [false, "Nie gra żadna playlista."],
+        NIE_MUZYKA: [false, "Nie gra muzyka."],
+    };
+    const POWT = [["1", "×1"], ["2", "×2"], ["3", "×3"], ["4", "×4"], ["5", "×5"], ["0", "w pętli (non stop)"]];
+    const ROLE = { operator: 1, serwis: 2, admin: 3 };
+
+    let me = null, client = null, mqttCfg = null, topics = null;
+    let katalog = [];
+    let playlisty = [];
+    let dso = null;                 // ostatni stan z sap/out/dso
+    let stanAlarm = 0;              // kod stanu z sap/out/alarms
+    let online = null;              // sap/out/status
+    let filtr = "auto";
+    let oczekujace = null;          // { id, timer } - nasze polecenie czekajace na wynik
+    let pokazaneId = -1;            // numer polecenia widoczny w "Ostatnie polecenie"
+    let dziennik = [];
+    const audytId = new Map();      // id wpisu audytu -> wpis (opis "ostatniego polecenia" dla kazdego operatora)
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const nr4 = (n) => String(n).padStart(4, "0");
+    const $ = (id) => document.getElementById(id);
+    const rola = (r) => (ROLE[me?.role] || 0) >= ROLE[r];
+    const godz = (d) => d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+
+    function toast(t, err = false) {
+        const el = $("toast"); el.textContent = t; el.className = "toast" + (err ? " error" : ""); el.hidden = false;
+        clearTimeout(toast._t); toast._t = setTimeout(() => (el.hidden = true), 4000);
+    }
+    async function api(path, opt = {}) {
+        const res = await fetch(path, { credentials: "same-origin", ...opt });
+        if (res.status === 401) { toast("Sesja wygasła — logowanie...", true); setTimeout(() => (location.href = "/login"), 1500); throw new Error("session"); }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ? data.error + (data.detail && res.status !== 400 ? " (" + data.detail + ")" : "") : "HTTP " + res.status);
+        return data;
+    }
+    const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+    // --- stan centrali -> co wolno ---
+    const stanCentrali = () => (dso && typeof dso.st === "number" ? dso.st : stanAlarm);
+    const wAlarmie = () => [1, 2, 3].includes(stanCentrali()) || [1, 2, 3].includes(stanAlarm);
+    const wCzuwaniu = () => [0, 7].includes(stanCentrali()) && !wAlarmie();
+    const dostepna = () => online === true && dso !== null;
+    const wersjaCentrali = () => dso ? [JEZYKI[dso.jez] || "PL", dso.glos ? "K" : "M"] : null;
+    const pozycja = (nr) => katalog.find((x) => x.nr === nr);
+    const nazwaPliku = (nr) => pozycja(nr)?.nazwa || "nagranie spoza katalogu";
+    const tytulPliku = (nr) => { const k = pozycja(nr); return k ? k.nazwa + (k.autor ? " — " + k.autor : "") : "nagranie spoza katalogu"; };
+    const glosTxt = (g) => (g === "K" ? "Kobieta" : "Mężczyzna");
+
+    function renderStan() {
+        $("ban-alarm").classList.toggle("show", wAlarmie());
+        const off = $("ban-offline");
+        let offTxt = "";
+        if (online === false) offTxt = "Centrala jest OFFLINE — polecenia nie zostaną wykonane.";
+        else if (online === true && !dso) offTxt = "Centrala nie publikuje stanu DSO — wgraj aktualne oprogramowanie centrali.";
+        else if (dso && dso.awaria) offTxt = "AWARIA DSO — moduł odtwarzacza nie odpowiada.";
+        off.textContent = offTxt; off.classList.toggle("show", !!offTxt);
+
+        $("f-centrala").textContent = online === null ? "…" : online ? "ONLINE" + (dso?.fw ? " · v" + dso.fw : "") : "OFFLINE";
+        $("f-stan").textContent = STANY[stanCentrali()] ?? "—";
+        const w = wersjaCentrali();
+        $("f-wersja").textContent = w ? `${w[0]} · ${glosTxt(w[1])}` : "—";
+        $("f-vol").textContent = dso ? `muzyka ${dso.vm} · komunikaty ${dso.vk} · alarm ${dso.va}` : "—";
+        $("vol-muz").disabled = !dostepna() || wAlarmie();
+        if (dso && !volMuzRuch) { $("vol-muz").value = dso.vm; $("vol-muz-v").textContent = dso.vm; }
+
+        const now = $("now"), sub = $("now-sub");
+        if (dso && dso.gra && dso.prio === 0 && dso.pz) {
+            now.className = "big";
+            now.innerHTML = `⏸ ${esc(nr4(dso.plik))} ${esc(tytulPliku(dso.plik))}`;
+            sub.textContent = `muzyka — pauza${dso.ln ? ` · playlista: utwór ${dso.lp}/${dso.ln}` : ""}`;
+        } else if (dso && dso.gra) {
+            const zPanelu = [0, 1].includes(dso.prio);
+            now.className = "big " + (zPanelu ? "playing" : "system");
+            now.innerHTML = `<span class="eq"><i></i><i></i><i></i></span>${esc(nr4(dso.plik))}${dso.plik2 ? " + " + esc(nr4(dso.plik2)) : ""} ${esc(tytulPliku(dso.plik))}`;
+            const ile = dso.ln ? `playlista: utwór ${dso.lp}/${dso.ln}` : dso.poz < 0 ? "w pętli" : dso.poz === 0 ? "ostatnie odtworzenie" : `jeszcze ×${dso.poz}`;
+            let t = `${PRIO[dso.prio] || "?"} · ${ile}`;
+            if (dso.muz) t += ` · muzyka ${nr4(dso.muz)} wróci po komunikacie`;
+            sub.textContent = t;
+        } else {
+            now.className = "big"; now.textContent = dso ? "Cisza" : "—"; sub.textContent = "";
+        }
+        $("stop").disabled = !(dostepna() && dso.gra && (PRIO_Z_PANELU.includes(dso.prio) || rola("admin")));
+        $("stop").title = dso && dso.gra && !PRIO_Z_PANELU.includes(dso.prio)
+            ? (rola("admin") ? "Administrator: zatrzymaj także komunikat systemowy" : "Komunikatu systemowego nie można zatrzymać z panelu DSO") : "";
+
+        const ust = dostepna() && wCzuwaniu();
+        ["zapisz-ust", "ods"].forEach((id) => ($(id).disabled = !ust));
+        $("ust-info").textContent = ust ? "" : "Ustawienia i odsłuch dostępne tylko, gdy centrala jest online i w czuwaniu.";
+        renderKomunikaty();
+        renderMuzyka();
+    }
+
+    // --- kafelki komunikatow (w wersji PL+EN: para PL > EN jako jeden kafelek) ---
+    function renderChips() {
+        const w = wersjaCentrali();
+        const opcje = [["auto", "Wersja centrali" + (w ? ` (${w[0]}/${w[1]})` : "")], ["PL-M", "PL / M"], ["PL-K", "PL / K"], ["EN-M", "EN / M"], ["EN-K", "EN / K"], ["all", "Wszystkie"]];
+        $("chips").innerHTML = opcje.map(([v, t]) => `<button class="chip${filtr === v ? " on" : ""}" data-f="${v}" type="button">${esc(t)}</button>`).join("");
+    }
+    $("chips").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) { filtr = b.dataset.f; renderKomunikaty(); } });
+
+    function kafelki() {
+        const akt = katalog.filter((k) => k.aktywny);
+        if (filtr === "all") return akt.map((k) => ({ k }));
+        const [J, G] = filtr === "auto" ? (wersjaCentrali() || ["PL", "M"]) : filtr.split("-");
+        const glosOk = (k) => k.glos === "" || k.glos === G;
+        const innyJez = (k) => k.jezyk !== "" && k.jezyk !== "PL" && k.jezyk !== "EN";     // np. IT - widoczny w kazdej wersji
+        if (J !== "PL+EN") return akt.filter((k) => glosOk(k) && (k.jezyk === "" || k.jezyk === J || innyJez(k))).map((k) => ({ k }));
+        // PL+EN: nagranie centrali PL (1-10) + jego angielski odpowiednik (+10) = jeden kafelek
+        const out = [], wParze = new Set();
+        for (const k of akt) {
+            if (!glosOk(k) || wParze.has(k.nr)) continue;
+            const en = k.jezyk === "PL" && k.nr <= 10 ? akt.find((x) => x.nr === k.nr + 10 && x.jezyk === "EN") : null;
+            if (en) { wParze.add(en.nr); out.push({ k, nr2: en.nr }); }
+            else out.push({ k });
+        }
+        return out.filter((t) => !wParze.has(t.k.nr) || t.nr2);
+    }
+    function renderKomunikaty() {
+        renderChips();
+        const blok = !dostepna() || wAlarmie();
+        const lista = kafelki();
+        let html = "";
+        for (const kat of Object.keys(KATEGORIE)) {
+            const el = lista.filter((t) => t.k.kategoria === kat);
+            if (!el.length) continue;
+            html += `<h3>${esc(KATEGORIE[kat])}</h3><div class="grid">` + el.map(({ k, nr2 }) => `
+                <button class="tile k-${k.kategoria}${dso && dso.gra && dso.plik === k.nr ? " playing" : ""}" data-nr="${k.nr}" data-nr2="${nr2 || 0}" type="button" ${blok ? "disabled" : ""}>
+                    <span class="nm">${k.ostrzezenie ? "⚠ " : ""}${k.kategoria === "MUZYKA" ? "♪ " : ""}${esc(k.nazwa)}${nr2 ? '<span class="para">PL+EN</span>' : ""}</span>
+                    <span class="meta">${nr4(k.nr)}${k.kategoria === "MUZYKA" ? (k.autor ? " · " + esc(k.autor) : "") : (nr2 ? " + " + nr4(nr2) : (k.jezyk ? " · " + k.jezyk : "")) + (k.glos ? "/" + k.glos : "") + " · " + (k.kategoria === "EWAKUACJA" && !rola("serwis") ? "w pętli" : k.powt === 0 ? "w pętli" : "×" + k.powt)}</span>
+                </button>`).join("") + "</div>";
+        }
+        $("kom").innerHTML = html || `<div class="empty">Brak aktywnych nagrań dla tego filtra.</div>`;
+    }
+    $("kom").addEventListener("click", (e) => {
+        const t = e.target.closest(".tile"); if (!t || t.disabled) return;
+        const k = pozycja(Number(t.dataset.nr));
+        if (k && k.kategoria === "MUZYKA") {           // muzyka: od razu, jednokrotnie, bez okna potwierdzenia
+            wyslij(`♪ ${nr4(k.nr)} ${k.nazwa}`, () => post("/api/dso/play", { nr: k.nr, nr2: 0, powt: 1, potwierdzone: true, potwierdzoneOstrzezenie: false }));
+            return;
+        }
+        otworzDialog(Number(t.dataset.nr), Number(t.dataset.nr2));
+    });
+
+    // --- potwierdzenie ---
+    let dlg = null;                 // { k, nr2, petla }
+    function otworzDialog(nr, nr2) {
+        const k = pozycja(nr); if (!k) return;
+        const petla = k.kategoria === "EWAKUACJA" && !rola("serwis");  // ewakuacja: powtorzenia wybieraja serwis i admin
+        dlg = { k, nr2, petla };
+        $("dlg-tytul").textContent = (k.ostrzezenie ? "⚠ " : "") + (k.kategoria === "MUZYKA" ? "♪ " : "") + k.nazwa;
+        $("dlg-info").textContent = (nr2 ? `Pliki ${nr4(k.nr)} + ${nr4(nr2)} (PL › EN)` : `Plik ${nr4(k.nr)}${k.jezyk ? " · " + k.jezyk : ""}`) +
+            (k.glos ? " · " + glosTxt(k.glos) : "") + " · " + KATEGORIE[k.kategoria];
+        const sel = $("dlg-powt");
+        sel.innerHTML = POWT.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+        if (![...sel.options].some((o) => Number(o.value) === k.powt)) sel.add(new Option("×" + k.powt, String(k.powt)), sel.options[5]);
+        sel.value = String(k.powt);
+        $("dlg-powt-row").hidden = petla; $("dlg-petla").hidden = !petla;
+        const warn = !!k.ostrzezenie;
+        $("dlg-warn").hidden = !warn;
+        $("dlg-warn-txt").innerHTML = k.kategoria === "EWAKUACJA"
+            ? "<b>Komunikat EWAKUACYJNY.</b> Odtworzenie z panelu nie uruchamia alarmu pożarowego w centrali SAP."
+            : k.nr % 5 === 2 && k.nr <= 20
+                ? "<b>Odwołanie alarmu.</b> Ludzie mogą wrócić do budynku. Użyj tylko, gdy zagrożenie na pewno minęło."
+                : "<b>Ten komunikat wymaga dodatkowego potwierdzenia.</b>";
+        $("dlg-potw").hidden = !warn; $("dlg-tak").hidden = warn;     // ostrzezenie: jeden duzy przycisk zamiast "Odtworz"
+        $("dlg").showModal();
+        (warn ? $("dlg-potw") : $("dlg-tak")).focus();
+    }
+    $("dlg-nie").addEventListener("click", () => $("dlg").close());
+    async function odtworz() {
+        const { k, nr2, petla } = dlg; const powt = petla ? 0 : Number($("dlg-powt").value);
+        $("dlg").close();
+        const opis = `${nr4(k.nr)}${nr2 ? " + " + nr4(nr2) : ""} ${k.nazwa} ${powt === 0 ? "w pętli" : "×" + powt}`;
+        await wyslij(opis, () => post("/api/dso/play", { nr: k.nr, nr2: nr2 || 0, powt, potwierdzone: true, potwierdzoneOstrzezenie: !!k.ostrzezenie }));
+    }
+    $("dlg-tak").addEventListener("click", odtworz);
+    $("dlg-potw").addEventListener("click", odtworz);
+
+    // --- "Ostatnie polecenie": nasze albo innego operatora (po numerze z sap/out/dso) ---
+    function pokazOstatnie(ts, kto, opis, wynik, cls) {
+        $("last").hidden = false; $("last").className = "last " + cls;
+        $("last-hd").textContent = `Ostatnie polecenie · ${godz(ts)} · ${kto}`;
+        $("last-op").textContent = opis; $("last-wy").textContent = wynik;
+    }
+    function opisZAudytu(a) {
+        if (!a) return null;
+        if (a.action === "DSO STOP") return "STOP";
+        if (a.action === "DSO MUZYKA") return a.detail.charAt(0).toUpperCase() + a.detail.slice(1);
+        if (a.action === "DSO ODSŁUCH") return "Odsłuch " + a.detail;
+        if (a.action === "DSO USTAWIENIA") return a.detail.charAt(0).toUpperCase() + a.detail.slice(1);
+        return a.detail;
+    }
+    async function pokazWynikCentrali() {
+        if (!dso || !dso.id || !dso.wyn) return;
+        const [good, txt] = WYNIKI[dso.wyn] || [false, "Nieznany wynik: " + dso.wyn];
+        if (oczekujace && dso.id === oczekujace.id) {
+            clearTimeout(oczekujace.timer); oczekujace = null;
+            pokazaneId = dso.id; $("last-wy").textContent = txt; $("last").className = "last " + (good ? "ok" : "bad");
+            return;
+        }
+        if (oczekujace || dso.id === pokazaneId) return;
+        if (!audytId.has(dso.id)) await fetchDziennik();
+        if (dso.id === pokazaneId) return;
+        pokazaneId = dso.id;
+        const a = audytId.get(dso.id);
+        pokazOstatnie(a ? new Date(a.ts) : new Date(), a ? a.email : "?", opisZAudytu(a) || `polecenie nr ${dso.id}`, txt, good ? "ok" : "bad");
+    }
+    async function wyslij(opis, fn) {
+        pokazOstatnie(new Date(), me.email, opis, "wysłano, czekam na centralę…", "wait");
+        try {
+            const { id } = await fn();
+            if (oczekujace) clearTimeout(oczekujace.timer);
+            oczekujace = { id, timer: setTimeout(() => {
+                if (oczekujace?.id === id) { oczekujace = null; pokazaneId = id; $("last-wy").textContent = "brak potwierdzenia z centrali (offline albo stare oprogramowanie)."; $("last").className = "last bad"; }
+            }, 7000) };
+            if (dso && dso.id === id) pokazWynikCentrali();
+            fetchDziennik();
+        } catch (e) {
+            if (e.message !== "session") { $("last-wy").textContent = e.message; $("last").className = "last bad"; }
+        }
+    }
+
+    $("stop").addEventListener("click", () => {
+        if (dso && dso.gra && !PRIO_Z_PANELU.includes(dso.prio) &&
+            !confirm(`Zatrzymać komunikat systemowy (${PRIO[dso.prio] || "centrala"})?\nCentrala pozostaje w swoim stanie (np. alarmu) — wyciszony zostaje tylko komunikat.`)) return;
+        wyslij("STOP", () => post("/api/dso/stop", {}));
+    });
+
+    // --- glosnosc muzyki (kazda rola) - suwak na pasku, wysylka po puszczeniu ---
+    let volMuzRuch = false;
+    $("vol-muz").addEventListener("input", (e) => { volMuzRuch = true; $("vol-muz-v").textContent = e.target.value; });
+    $("vol-muz").addEventListener("change", async (e) => {
+        const v = Number(e.target.value);
+        await wyslij(`Głośność muzyki ${v}/30`, () => post("/api/dso/ustawienia", { vol: v, rodzaj: "muzyka" }));
+        volMuzRuch = false;
+    });
+
+    // --- ustawienia (serwis/admin) ---
+    let selJez = "PL", selGlos = "M";
+    function seg(id, val) { $(id).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === val)); }
+    $("seg-jez").addEventListener("click", (e) => { if (e.target.dataset.v) { selJez = e.target.dataset.v; seg("seg-jez", selJez); } });
+    $("seg-glos").addEventListener("click", (e) => { if (e.target.dataset.v) { selGlos = e.target.dataset.v; seg("seg-glos", selGlos); } });
+    $("vol").addEventListener("input", (e) => ($("vol-v").textContent = e.target.value));
+    $("vol-al").addEventListener("input", (e) => ($("vol-al-v").textContent = e.target.value));
+    $("zapisz-ust").addEventListener("click", async () => {
+        const w = wersjaCentrali() || ["PL", "M"]; const v = Number($("vol").value), va = Number($("vol-al").value);
+        const zmianaWer = selJez !== w[0] || selGlos !== w[1], zmianaVol = !dso || v !== dso.vk, zmianaAl = rola("admin") && (!dso || va !== dso.va);
+        if (!zmianaWer && !zmianaVol && !zmianaAl) { toast("Brak zmian do zapisania"); return; }
+        if (zmianaWer) await wyslij(`Ustawienia: ${selJez}, ${glosTxt(selGlos)}`, () => post("/api/dso/ustawienia", { jezyk: selJez, glos: selGlos }));
+        if (zmianaVol) await wyslij(`Ustawienia: głośność komunikatów ${v}/30`, () => post("/api/dso/ustawienia", { vol: v, rodzaj: "komunikaty" }));
+        if (zmianaAl) await wyslij(`Ustawienia: głośność alarmu ${va}/30`, () => post("/api/dso/ustawienia", { vol: va, rodzaj: "alarm" }));
+    });
+    $("ods").addEventListener("click", () => {
+        const nr = Number($("ods-nr").value); if (!nr) return;
+        wyslij(`Odsłuch ${nr4(nr)} ${nazwaPliku(nr)}`, () => post("/api/dso/play", { nr, odsluch: true, potwierdzone: true }));
+    });
+    let ustZaladowane = false;
+    function ustawieniaZeStanu() {             // tylko raz - potem nie nadpisujemy wyboru uzytkownika
+        if (ustZaladowane || !dso) return;
+        ustZaladowane = true;
+        [selJez, selGlos] = wersjaCentrali(); seg("seg-jez", selJez); seg("seg-glos", selGlos);
+        $("vol").value = dso.vk; $("vol-v").textContent = dso.vk;
+        $("vol-al").value = dso.va; $("vol-al-v").textContent = dso.va;
+        $("vol-al").disabled = !rola("admin");
+    }
+
+    // --- katalog (edycja: serwis/admin), pogrupowany wg kategorii ---
+    const opt = (lista, v) => lista.map(([val, t]) => `<option value="${val}"${val === v ? " selected" : ""}>${t}</option>`).join("");
+    function wierszKat(k) {
+        const opis = k.kategoria === "MUZYKA" ? esc(k.autor || "—") : (k.jezyk || k.glos ? esc((k.jezyk || "—") + (k.glos ? " · " + glosTxt(k.glos) : "")) : "—");
+        return `<tr data-nr="${k.nr}" class="kr-${k.kategoria}${k.aktywny ? "" : " off"}">
+            <td>${nr4(k.nr)}</td><td>${esc(k.nazwa)}</td><td>${opis}</td><td>${esc(KATEGORIE[k.kategoria] || k.kategoria)}</td>
+            <td>${k.powt === 0 ? "pętla" : "×" + k.powt}</td><td class="ok">${k.ostrzezenie ? "⚠" : ""}</td><td class="ok">${k.aktywny ? "✓" : "–"}</td>
+            <td style="white-space:nowrap"><button class="ic k-edytuj" type="button" title="Edytuj">✎ Edytuj</button>
+                ${k.nr > 20 ? `<button class="ic del k-usun" type="button" title="Usuń z katalogu">🗑</button>` : ""}</td></tr>`;
+    }
+    // --- okno edycji / dodawania nagrania ---
+    let edytowany = null;                    // pozycja katalogu albo null = nowe nagranie
+    function opcjePowt(v) {
+        const l = POWT.some(([x]) => x === String(v)) ? POWT : [...POWT, [String(v), "×" + v]];
+        $("ek-powt").innerHTML = opt(l.map(([x, t]) => [x, x === "0" ? "pętla" : t]), String(v));
+    }
+    function polaEdycji() {
+        const muz = $("ek-kat").value === "MUZYKA";
+        $("ek-autor-l").hidden = !muz; $("ek-jez-l").hidden = muz; $("ek-glos-l").hidden = muz;
+    }
+    function otworzEdycje(k) {
+        edytowany = k || null;
+        const wolny = (() => { let n = 21; while (katalog.some((x) => x.nr === n)) n++; return n; })();
+        const d = k || { nr: wolny, nazwa: "", autor: "", jezyk: "", glos: "", kategoria: "CODZIENNE", powt: 1, ostrzezenie: 0, aktywny: 1 };
+        // nagrania 1-20 (centrala): numer staly; serwis zmienia tylko nazwe i powtorzenia
+        const sys = !!k && k.nr <= 20, blok = sys && !rola("admin");
+        $("ek-tytul").textContent = k ? `Edycja nagrania ${nr4(k.nr)}` : "Nowe nagranie";
+        $("ek-nr").value = d.nr; $("ek-nr").disabled = sys;
+        $("ek-kat").innerHTML = opt(Object.entries(KATEGORIE), d.kategoria); $("ek-kat").disabled = blok;
+        $("ek-nazwa").value = d.nazwa; $("ek-autor").value = d.autor || "";
+        $("ek-jez").value = d.jezyk || ""; $("ek-jez").disabled = blok;
+        $("ek-glos").value = d.glos || ""; $("ek-glos").disabled = blok;
+        opcjePowt(d.powt);
+        $("ek-ostrz").checked = !!d.ostrzezenie; $("ek-ostrz").disabled = blok;
+        $("ek-akt").checked = !!d.aktywny; $("ek-akt").disabled = blok;
+        $("ek-usun").hidden = !k || k.nr <= 20;
+        $("ek-info").textContent = sys ? (blok ? "Nagranie centrali (0001–0020): serwis zmienia tylko nazwę i powtórzenia." : "Nagranie centrali (0001–0020): numer jest stały.")
+            : k ? "Zmiana numeru = plik przeniesiony na karcie SD; playlisty zostaną poprawione." : "Plik na karcie SD: /MP3/00NN.mp3 (NN = numer, 0021–0999).";
+        polaEdycji();
+        $("dlg-kat").showModal(); $("ek-nazwa").focus();
+    }
+    $("ek-kat").addEventListener("change", polaEdycji);
+    $("ek-jez").addEventListener("input", (e) => (e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, "")));
+    $("ek-anuluj").addEventListener("click", () => $("dlg-kat").close());
+    $("kat-dodaj").addEventListener("click", () => otworzEdycje(null));
+    $("ek-zapisz").addEventListener("click", async () => {
+        const nr = Number($("ek-nr").value);
+        if (!edytowany && nr <= 20) { toast("Numery 0001–0020 są zarezerwowane dla komunikatów centrali", true); return; }
+        if (!edytowany && katalog.some((k) => k.nr === nr)) { toast(`Numer ${nr4(nr)} jest już w katalogu`, true); return; }
+        const muz = $("ek-kat").value === "MUZYKA";
+        const dane = { nr: edytowany ? edytowany.nr : nr, nazwa: $("ek-nazwa").value, autor: muz ? $("ek-autor").value : "",
+            jezyk: muz ? "" : $("ek-jez").value, glos: muz ? "" : $("ek-glos").value, kategoria: $("ek-kat").value,
+            powt: Number($("ek-powt").value), ostrzezenie: $("ek-ostrz").checked ? 1 : 0, aktywny: $("ek-akt").checked ? 1 : 0 };
+        if (edytowany && nr !== edytowany.nr) dane.nowyNr = nr;
+        try {
+            await post("/api/dso/katalog", dane);
+            toast(`Zapisano ${nr4(nr)}`); $("dlg-kat").close();
+            await fetchKatalog(); fetchPlaylisty(); fetchDziennik();
+        } catch (err) { if (err.message !== "session") toast(err.message, true); }
+    });
+    async function usunNagranie(nr) {
+        if (!confirm(`Usunąć z katalogu ${nr4(nr)} „${nazwaPliku(nr)}”? (plik na karcie SD zostaje)`)) return;
+        try { await post("/api/dso/katalog", { nr, usun: true }); toast(`Usunięto ${nr4(nr)}`); $("dlg-kat").close(); await fetchKatalog(); fetchDziennik(); }
+        catch (err) { if (err.message !== "session") toast(err.message, true); }
+    }
+    $("ek-usun").addEventListener("click", () => edytowany && usunNagranie(edytowany.nr));
+    // Sortowanie katalogu: klik w naglowek = rosnaco, ponowny klik = malejaco
+    let sortKol = "nr", sortKier = 1;
+    const KOLEJNOSC_KAT = Object.keys(KATEGORIE);
+    const kluczSort = (k, kol) =>
+        kol === "kategoria" ? KOLEJNOSC_KAT.indexOf(k.kategoria) :
+        kol === "powt" ? (k.powt === 0 ? 99 : k.powt) :
+        kol === "jezyk" ? (k.kategoria === "MUZYKA" ? "~" + (k.autor || "") : (k.jezyk || "") + (k.glos || "")) :
+        kol === "nazwa" ? String(k.nazwa || "") : Number(k[kol]);
+    function posortowany() {
+        return [...katalog].sort((a, b) => {
+            const x = kluczSort(a, sortKol), y = kluczSort(b, sortKol);
+            const c = typeof x === "string" ? x.localeCompare(y, "pl") : x - y;
+            return (c || a.nr - b.nr) * (c ? sortKier : 1);
+        });
+    }
+    $("kat-hd").addEventListener("click", (e) => {
+        const th = e.target.closest("th.sort"); if (!th) return;
+        if (sortKol === th.dataset.s) sortKier = -sortKier; else { sortKol = th.dataset.s; sortKier = 1; }
+        renderKatalog();
+    });
+    function renderKatalog() {
+        if (!rola("serwis")) return;
+        $("kat-hd").querySelectorAll("th.sort").forEach((th) => {
+            const on = th.dataset.s === sortKol;
+            th.classList.toggle("on", on);
+            th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (on ? (sortKier > 0 ? " ▲" : " ▼") : "");
+        });
+        $("kat").innerHTML = posortowany().map((k) => wierszKat(k)).join("");
+        $("ods-nr").innerHTML = katalog.map((k) => `<option value="${k.nr}">${nr4(k.nr)} ${esc(k.nazwa)}${k.autor ? " — " + esc(k.autor) : ""}${k.jezyk ? " (" + k.jezyk + "/" + k.glos + ")" : ""}${k.aktywny ? "" : " — wyłączony"}</option>`).join("");
+    }
+    $("kat").addEventListener("click", (e) => {
+        const tr = e.target.closest("tr[data-nr]"); if (!tr) return;
+        const nr = Number(tr.dataset.nr);
+        if (e.target.closest(".k-edytuj")) otworzEdycje(pozycja(nr));
+        else if (e.target.closest(".k-usun")) usunNagranie(nr);
+    });
+
+    // ===================== MUZYKA: ODTWARZACZ + KREATOR PLAYLIST =====================
+    const IKONA_PLAY = `<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`, IKONA_PAUZA = `<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>`;
+    const plikiMuzyki = () => katalog.filter((k) => k.kategoria === "MUZYKA");
+    let otwarta = null;                      // { id, nazwa, pliki[], dodane{}, sort }
+    let grajacaNazwa = "";                   // nazwa ostatnio uruchomionej playlisty (z panelu lub audytu)
+    let tryb = (() => { try { return Number(localStorage.getItem("sap_dso_tryb")) & 3; } catch (e) { return 0; } })();
+    const losowo = () => !!(tryb & 2), powtarzaj = () => !(tryb & 1);
+    const muzykaGra = () => dso && dso.gra && dso.prio === 0;
+    const muzykaCzeka = () => dso && dso.muz;          // przerwana komunikatem
+
+    function sortujPliki(pliki, sort, dodane) {
+        const p = [...pliki];
+        if (sort === 1) p.sort((a, b) => nazwaPliku(a).localeCompare(nazwaPliku(b), "pl") || a - b);
+        else if (sort === 2) p.sort((a, b) => a - b);
+        else if (sort === 3) p.sort((a, b) => { const x = String(dodane?.[a] || "~"), y = String(dodane?.[b] || "~"); return (x < y ? -1 : x > y ? 1 : 0) || a - b; });   // brak daty = najnowszy
+        return p;
+    }
+
+    function renderGracz() {
+        $("g-los").classList.toggle("on", losowo()); $("g-rep").classList.toggle("on", powtarzaj());
+        $("g-los").title = losowo() ? "Odtwarzanie losowe: włączone" : "Odtwarzanie losowe: wyłączone";
+        $("g-rep").title = powtarzaj() ? "Powtarzanie playlisty: włączone" : "Powtarzanie playlisty: wyłączone";
+        const blok = !dostepna() || wAlarmie();
+        const gra = muzykaGra(), pauza = gra && dso.pz;
+        if (gra) {
+            $("g-stan").textContent = pauza ? "Pauza" : "Teraz gra";
+            $("g-tytul").textContent = `${nr4(dso.plik)} ${tytulPliku(dso.plik)}`;
+            $("g-info").textContent = dso.ln ? `${grajacaNazwa ? "„" + grajacaNazwa + "” · " : ""}utwór ${dso.lp} z ${dso.ln}` : "pojedynczy utwór";
+        } else if (muzykaCzeka()) {
+            $("g-stan").textContent = "Muzyka przerwana komunikatem";
+            $("g-tytul").textContent = `${nr4(dso.muz)} ${tytulPliku(dso.muz)}`;
+            $("g-info").textContent = "wróci po zakończeniu komunikatu";
+        } else {
+            $("g-stan").textContent = "Odtwarzacz muzyki"; $("g-tytul").textContent = "Cisza";
+            $("g-info").textContent = otwarta ? `▶ odtworzy „${otwarta.nazwa}”` : "Wybierz playlistę i naciśnij ▶";
+        }
+        $("g-graj").innerHTML = gra && !pauza ? IKONA_PAUZA : IKONA_PLAY;
+        $("g-graj").title = gra && !pauza ? "Pauza" : "Odtwórz";
+        $("g-graj").disabled = blok || (!gra && !(otwarta && otwarta.pliki.length));
+        $("g-prev").disabled = blok || !gra;
+        $("g-next").disabled = blok || !gra || !dso.ln;
+        $("g-stop").disabled = blok || !(gra || muzykaCzeka());
+        $("pl-graj").disabled = blok || !(otwarta && otwarta.pliki.length);
+        // podswietlenie granego utworu w otwartej playliscie
+        document.querySelectorAll("#pl-ut li[data-nr]").forEach((li) => li.classList.toggle("gra", gra && Number(li.dataset.nr) === dso.plik));
+    }
+    function renderMuzyka() { renderPlaylisty(); renderGracz(); }
+
+    function grajPlayliste(l) {
+        grajacaNazwa = l.nazwa;
+        wyslij(`Playlista „${l.nazwa}” (${["po kolei, w pętli", "po kolei, raz", "losowo, w pętli", "losowo, raz"][tryb]})`,
+               () => post("/api/dso/playlista", { id: l.id, tryb }));
+    }
+    const muz = (akcja, opis, extra = {}) => wyslij(opis, () => post("/api/dso/muzyka", { akcja, ...extra }));
+    $("g-graj").addEventListener("click", () => {
+        if (muzykaGra()) dso.pz ? muz("wznow", "Wznów muzykę") : muz("pauza", "Pauza");
+        else if (otwarta && otwarta.pliki.length) grajPlayliste(otwarta);
+    });
+    $("g-prev").addEventListener("click", () => muz("poprzedni", "Poprzedni utwór"));
+    $("g-next").addEventListener("click", () => muz("nastepny", "Następny utwór"));
+    $("g-stop").addEventListener("click", () => wyslij("STOP", () => post("/api/dso/stop", {})));
+    function zmienTryb(nowy) {
+        tryb = nowy & 3; try { localStorage.setItem("sap_dso_tryb", String(tryb)); } catch (e) {}
+        renderGracz();
+        if ((muzykaGra() && dso.ln) || muzykaCzeka()) muz("tryb", `Tryb: ${["po kolei, w pętli", "po kolei, raz", "losowo, w pętli", "losowo, raz"][tryb]}`, { tryb });
+    }
+    $("g-los").addEventListener("click", () => zmienTryb(tryb ^ 2));
+    $("g-rep").addEventListener("click", () => zmienTryb(tryb ^ 1));
+
+    // --- lewa kolumna: playlisty ---
+    function renderPlaylisty() {
+        $("pll").innerHTML = playlisty.length ? playlisty.map((l) => `
+            <li data-id="${l.id}" class="${otwarta && otwarta.id === l.id ? "on" : ""}"><span class="n">${esc(l.nazwa)}<br><small>${l.pliki.length} utw.</small></span>
+                <button class="ib" data-graj="${l.id}" type="button" title="Odtwórz" style="width:32px;height:32px"${!dostepna() || wAlarmie() || !l.pliki.length ? " disabled" : ""}>${IKONA_PLAY}</button></li>`).join("")
+            : `<li class="muted" style="cursor:default">Brak playlist</li>`;
+    }
+    $("pll").addEventListener("click", (e) => {
+        const g = e.target.closest("[data-graj]");
+        if (g) { const l = playlisty.find((x) => x.id === Number(g.dataset.graj)); if (l) grajPlayliste(l); return; }
+        const li = e.target.closest("li[data-id]"); if (!li) return;
+        otworz(playlisty.find((x) => x.id === Number(li.dataset.id)));
+    });
+    $("pl-nowa").addEventListener("click", async () => {
+        let n = 1; while (playlisty.some((l) => l.nazwa === `Nowa playlista ${n}`)) n++;
+        try {
+            const { id } = await post("/api/dso/playlisty", { nazwa: `Nowa playlista ${n}`, pliki: [], sort: 0 });
+            await fetchPlaylisty(); otworz(playlisty.find((l) => l.id === id)); $("pl-nazwa").select();
+        } catch (err) { if (err.message !== "session") toast(err.message, true); }
+    });
+
+    // --- srodek: otwarta playlista ---
+    function otworz(l) {
+        otwarta = l ? { ...l, pliki: [...l.pliki], dodane: { ...(l.dodane || {}) } } : null;
+        $("pl-otwarta").hidden = !otwarta; $("pl-brak").hidden = !!otwarta;
+        $("pl-tyt").textContent = otwarta ? "Playlista" : "Playlista";
+        if (otwarta) { $("pl-nazwa").value = otwarta.nazwa; $("pl-sort").value = String(otwarta.sort || 0); }
+        $("pl-zapis").textContent = "";
+        renderOtwarta(); renderUtwory(); renderMuzyka();
+    }
+    function renderOtwarta() {
+        if (!otwarta) return;
+        const wlasna = (otwarta.sort || 0) === 0;
+        const kolej = sortujPliki(otwarta.pliki, otwarta.sort || 0, otwarta.dodane);
+        $("pl-ut").innerHTML = kolej.length ? kolej.map((n, i) => {
+            const k = pozycja(n);
+            return `<li data-nr="${n}" data-i="${i}" draggable="${wlasna}"${!k || !k.aktywny ? ' title="Utwór wyłączony w katalogu — będzie pominięty"' : ""}>
+                ${wlasna ? '<span class="uchwyt">⋮⋮</span>' : ""}<span class="n"><span class="nr">${nr4(n)}</span> ${esc(nazwaPliku(n))}${!k || !k.aktywny ? " <small>(wyłączony)</small>" : ""}${k && k.autor ? `<span class="au">${esc(k.autor)}</span>` : ""}</span>
+                ${wlasna ? `<span class="strz"><button type="button" data-gora="${i}">↑</button><button type="button" data-dol="${i}">↓</button></span>` : ""}
+                <button class="x" type="button" data-usun="${n}" title="Usuń z playlisty">✕</button></li>`; }).join("")
+            : `<li class="pusto">Przeciągnij tutaj utwory z prawej kolumny</li>`;
+    }
+    let zapisTimer = null;
+    async function zapisz() {
+        if (!otwarta) return;
+        $("pl-zapis").textContent = "zapisywanie…";
+        try {
+            await post("/api/dso/playlisty", { id: otwarta.id, nazwa: otwarta.nazwa, pliki: otwarta.pliki, sort: otwarta.sort || 0 });
+            $("pl-zapis").textContent = "zapisano ✓";
+            const i = playlisty.findIndex((l) => l.id === otwarta.id);
+            if (i >= 0) playlisty[i] = { ...otwarta, pliki: [...otwarta.pliki] };
+            // daty dodania nowych utworow nadaje serwer - odswiez w tle
+            api("/api/dso/playlisty").then((p) => { playlisty = p; const l = p.find((x) => x.id === otwarta?.id); if (l && otwarta) otwarta.dodane = l.dodane; renderPlaylisty(); }).catch(() => {});
+            renderPlaylisty();
+        } catch (err) { $("pl-zapis").textContent = ""; if (err.message !== "session") toast(err.message, true); }
+    }
+    const zapiszZaraz = () => { clearTimeout(zapisTimer); zapisz(); };
+    function dodajUtwor(nr, gdzie) {
+        if (!otwarta || otwarta.pliki.includes(nr)) return;            // bez duplikatow
+        if (otwarta.pliki.length >= 16) { toast("Playlista może mieć najwyżej 16 utworów", true); return; }
+        const kolej = sortujPliki(otwarta.pliki, otwarta.sort || 0, otwarta.dodane);
+        if ((otwarta.sort || 0) === 0 && gdzie !== undefined) kolej.splice(gdzie, 0, nr); else kolej.push(nr);
+        otwarta.pliki = (otwarta.sort || 0) === 0 ? kolej : [...otwarta.pliki, nr];
+        otwarta.dodane[nr] = new Date().toISOString();
+        renderOtwarta(); renderUtwory(); zapiszZaraz();
+    }
+    function przesun(z, na) {
+        const p = otwarta.pliki; if (z === na || na < 0 || na > p.length) return;
+        const [x] = p.splice(z, 1); p.splice(na > z ? na - 1 : na, 0, x);
+        renderOtwarta(); zapiszZaraz();
+    }
+    $("pl-ut").addEventListener("click", (e) => {
+        const u = e.target.closest("[data-usun]");
+        if (u) { otwarta.pliki = otwarta.pliki.filter((n) => n !== Number(u.dataset.usun)); delete otwarta.dodane[u.dataset.usun]; renderOtwarta(); renderUtwory(); zapiszZaraz(); return; }
+        const g = e.target.closest("[data-gora]"); if (g) { const i = Number(g.dataset.gora); if (i > 0) przesun(i, i - 1); return; }
+        const d = e.target.closest("[data-dol]"); if (d) { const i = Number(d.dataset.dol); if (i < otwarta.pliki.length - 1) przesun(i, i + 2); }
+    });
+    $("pl-nazwa").addEventListener("change", () => { const v = $("pl-nazwa").value.trim(); if (v.length >= 2) { otwarta.nazwa = v; zapiszZaraz(); } });
+    $("pl-sort").addEventListener("change", () => { otwarta.sort = Number($("pl-sort").value); renderOtwarta(); zapiszZaraz(); });
+    $("pl-graj").addEventListener("click", () => otwarta && grajPlayliste(otwarta));
+    $("pl-usun").addEventListener("click", async () => {
+        if (!otwarta || !confirm(`Usunąć playlistę „${otwarta.nazwa}”? (utwory zostają w katalogu)`)) return;
+        try { await post("/api/dso/playlisty", { id: otwarta.id, usun: true }); toast("Usunięto playlistę"); otworz(null); await fetchPlaylisty(); }
+        catch (err) { if (err.message !== "session") toast(err.message, true); }
+    });
+
+    // --- prawa kolumna: utwory do wyboru ---
+    function renderUtwory() {
+        const s = Number($("ut-sort").value);
+        const lista = [...plikiMuzyki()].sort((a, b) => s === 2 ? a.nr - b.nr
+            : s === 3 ? (a.autor || "").localeCompare(b.autor || "", "pl") || a.nazwa.localeCompare(b.nazwa, "pl")
+            : a.nazwa.localeCompare(b.nazwa, "pl") || a.nr - b.nr);
+        $("ut-lista").innerHTML = lista.length ? lista.map((k) => {
+            const juz = otwarta && otwarta.pliki.includes(k.nr);
+            return `<li data-nr="${k.nr}" draggable="${!!otwarta && !juz}" class="${juz ? "juz" : ""}">
+                <span class="n"><span class="nr">${nr4(k.nr)}</span> ${esc(k.nazwa)}${k.aktywny ? "" : " <small>(wyłączony)</small>"}${k.autor ? `<span class="au">${esc(k.autor)}</span>` : ""}</span>
+                ${juz ? '<span class="muted" title="Już na playliście">✓</span>' : `<button class="x" type="button" data-dodaj="${k.nr}" title="Dodaj na koniec playlisty"${otwarta ? "" : " disabled"}>＋</button>`}</li>`; }).join("")
+            : `<li class="pusto">Brak nagrań z kategorii Muzyka</li>`;
+    }
+    $("ut-sort").addEventListener("change", renderUtwory);
+    $("ut-lista").addEventListener("click", (e) => { const d = e.target.closest("[data-dodaj]"); if (d) dodajUtwor(Number(d.dataset.dodaj)); });
+
+    // --- przeciagnij i upusc: z utworow na playliste oraz zmiana kolejnosci ---
+    let ciagniete = null;                    // { skad: "ut" | "pl", nr, i }
+    const znacznik = document.createElement("li"); znacznik.className = "wstaw";
+    function indeksWstawienia(y) {
+        const els = [...$("pl-ut").querySelectorAll("li[data-nr]")];
+        for (let i = 0; i < els.length; i++) { const r = els[i].getBoundingClientRect(); if (y < r.top + r.height / 2) return i; }
+        return els.length;
+    }
+    $("ut-lista").addEventListener("dragstart", (e) => {
+        const li = e.target.closest("li[data-nr]"); if (!li || li.getAttribute("draggable") !== "true") { e.preventDefault(); return; }
+        ciagniete = { skad: "ut", nr: Number(li.dataset.nr) }; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", "ut:" + li.dataset.nr);
+    });
+    $("pl-ut").addEventListener("dragstart", (e) => {
+        const li = e.target.closest("li[data-nr]"); if (!li || li.getAttribute("draggable") !== "true") { e.preventDefault(); return; }
+        ciagniete = { skad: "pl", nr: Number(li.dataset.nr), i: Number(li.dataset.i) }; li.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "pl:" + li.dataset.i);
+    });
+    document.addEventListener("dragend", () => { ciagniete = null; znacznik.remove(); $("pl-ut").classList.remove("cel"); document.querySelectorAll(".dragging").forEach((x) => x.classList.remove("dragging")); });
+    $("pl-ut").addEventListener("dragover", (e) => {
+        if (!otwarta || !ciagniete) return;
+        if (ciagniete.skad === "ut" && otwarta.pliki.includes(ciagniete.nr)) return;   // duplikat - brak upuszczenia
+        e.preventDefault(); $("pl-ut").classList.add("cel");
+        if ((otwarta.sort || 0) === 0) {
+            const i = indeksWstawienia(e.clientY), els = $("pl-ut").querySelectorAll("li[data-nr]");
+            if (i < els.length) $("pl-ut").insertBefore(znacznik, els[i]); else $("pl-ut").appendChild(znacznik);
+        }
+    });
+    $("pl-ut").addEventListener("dragleave", (e) => { if (!$("pl-ut").contains(e.relatedTarget)) { $("pl-ut").classList.remove("cel"); znacznik.remove(); } });
+    $("pl-ut").addEventListener("drop", (e) => {
+        e.preventDefault(); if (!otwarta || !ciagniete) return;
+        const i = indeksWstawienia(e.clientY); znacznik.remove(); $("pl-ut").classList.remove("cel");
+        if (ciagniete.skad === "ut") dodajUtwor(ciagniete.nr, i);
+        else if ((otwarta.sort || 0) === 0) przesun(ciagniete.i, i);
+        ciagniete = null;
+    });
+
+    async function fetchPlaylisty() {
+        try { playlisty = await api("/api/dso/playlisty"); } catch (e) { playlisty = []; }
+        if (otwarta) { const l = playlisty.find((x) => x.id === otwarta.id); if (!l) otworz(null); }
+        renderMuzyka(); renderUtwory();
+    }
+
+    // ===================== IMPORT KATALOGU Z PLIKU CSV =====================
+    const IMPORT_KOLUMNY = ["nr", "nazwa", "autor", "kategoria", "jezyk", "glos", "powtorzenia", "ostrzezenie", "aktywny"];
+    $("imp-szablon").addEventListener("click", () => {
+        const wiersze = [
+            IMPORT_KOLUMNY.join(";"),
+            "801;Zacznij od Bacha;Zbigniew Wodecki;Muzyka;;;1;nie;tak",
+            "802;Ciągle pada;Czerwone Gitary;Muzyka;;;1;nie;tak",
+            "901;Katering w hollu głównym;;Własne;PL;K;2;nie;tak",
+            "903;Annuncio – chiusura;;Własne;IT;K;1;nie;tak",
+            "902;Zamknięcie obiektu za 15 minut;;Własne;PL;M;3;nie;tak",
+        ];
+        // BOM = Excel rozpozna polskie znaki; separator ";" = polski Excel
+        const blob = new Blob(["\ufeff" + wiersze.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "szablon_katalog_DSO.csv";
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    // CSV: separator ; albo , (wg naglowka), cudzyslowy, BOM
+    function czytajCsv(tekst) {
+        tekst = tekst.replace(/^\ufeff/, "");
+        const pierwsza = tekst.split(/\r?\n/)[0] || "";
+        const sep = (pierwsza.match(/;/g) || []).length >= (pierwsza.match(/,/g) || []).length ? ";" : ",";
+        const wiersze = []; let w = [], pole = "", cud = false;
+        for (let i = 0; i < tekst.length; i++) {
+            const c = tekst[i];
+            if (cud) { if (c === '"') { if (tekst[i + 1] === '"') { pole += '"'; i++; } else cud = false; } else pole += c; continue; }
+            if (c === '"') cud = true;
+            else if (c === sep) { w.push(pole); pole = ""; }
+            else if (c === "\n" || c === "\r") { if (c === "\r" && tekst[i + 1] === "\n") i++; w.push(pole); wiersze.push(w); w = []; pole = ""; }
+            else pole += c;
+        }
+        if (pole !== "" || w.length) { w.push(pole); wiersze.push(w); }
+        return wiersze.filter((r) => r.some((x) => x.trim() !== ""));
+    }
+    const bezPl = (t) => String(t || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+    // kategorie z pliku (bez wielkosci liter, polskich znakow i odstepow); "alarm ewakuacja" = "ewakuacja" = "alarm"
+    const KAT_Z_NAZWY = { muzyka: "MUZYKA", wlasne: "CODZIENNE", codzienne: "CODZIENNE", serwisowe: "SERWISOWE", systemowe: "SYSTEMOWE",
+                          ewakuacja: "EWAKUACJA", alarm: "EWAKUACJA", alarmewakuacja: "EWAKUACJA", ewakuacjaalarm: "EWAKUACJA", inne: "INNE" };
+    const kategoriaZPliku = (t) => KAT_Z_NAZWY[bezPl(t).replace(/[^a-z]/g, "")] || "INNE";      // nieznana -> "Inne"
+    // jezyk: kod 2-3 liter (PL, EN, IT...); pelna nazwa -> 3 pierwsze litery (wloski -> WLO); polski/angielski -> PL/EN
+    function jezykZPliku(t) {
+        const v = bezPl(t).replace(/[^a-z]/g, "");
+        if (!v) return "";
+        if (v === "polski" || v === "polish") return "PL";
+        if (v === "angielski" || v === "english") return "EN";
+        return v.slice(0, 3).toUpperCase();
+    }
+    // glos: M / K (takze "mezczyzna", "kobieta"); cokolwiek innego - puste (bez bledu)
+    function glosZPliku(t) { const v = bezPl(t); return v === "m" || v.startsWith("mezczy") ? "M" : v === "k" || v.startsWith("kobiet") ? "K" : ""; }
+    const takNie = (t, dom) => { const v = bezPl(t); return v === "" ? dom : ["tak", "t", "1", "yes", "x"].includes(v) ? 1 : ["nie", "n", "0", "no"].includes(v) ? 0 : -1; };
+    let importDane = [];
+    function przygotujImport(wiersze) {
+        if (!wiersze.length) throw new Error("Plik jest pusty");
+        const nag = wiersze[0].map(bezPl).map((h) => ({ tytul: "nazwa", nazwa: "nazwa", powt: "powtorzenia", powtorzenia: "powtorzenia", glos: "glos", jezyk: "jezyk" }[h] || h));
+        const idx = (n) => nag.indexOf(n);
+        if (idx("nr") < 0 || idx("nazwa") < 0) throw new Error("Brak kolumn „nr” i „nazwa” w pierwszym wierszu — użyj szablonu");
+        const nadpisz = $("imp-nadpisz").checked, widziane = new Map();
+        const out = wiersze.slice(1).map((r, i) => {
+            const pole = (n) => (idx(n) >= 0 ? String(r[idx(n)] ?? "").trim() : "");
+            const bledy = [];
+            const nrTxt = pole("nr"), nr = /^\d{1,4}$/.test(nrTxt) ? Number(nrTxt) : NaN;
+            let pominiety = false;
+            if (!Number.isInteger(nr) || nr < 1 || nr > 999) bledy.push("numer 1–999");
+            else if (nr <= 20) pominiety = true;            // nagrania centrali (np. z eksportu) - pomijane, nie blokuja importu
+            if (Number.isInteger(nr)) { if (widziane.has(nr)) bledy.push(`numer powtórzony (wiersz ${widziane.get(nr)})`); else widziane.set(nr, i + 2); }
+            const katTxt = pole("kategoria"), kategoria = kategoriaZPliku(katTxt);
+            const doInnych = kategoria === "INNE" && bezPl(katTxt) !== "inne";
+            const nazwa = pole("nazwa"); if (nazwa.length < 2) bledy.push("nazwa: min. 2 znaki"); if (nazwa.length > 60) bledy.push("nazwa: max 60 znaków");
+            const jezyk = jezykZPliku(pole("jezyk")), glos = glosZPliku(pole("glos"));      // muzyka: jezyk i glos ignorowane
+            const pt = bezPl(pole("powtorzenia")), powt = pt === "" ? 1 : ["petla", "0", "w petli"].includes(pt) ? 0 : /^[1-5]$/.test(pt) ? Number(pt) : -1;
+            if (powt < 0) bledy.push("powtórzenia: 1–5 albo „pętla”");
+            const ostrzezenie = takNie(pole("ostrzezenie"), 0), aktywny = takNie(pole("aktywny"), 1);
+            if (ostrzezenie < 0 || aktywny < 0) bledy.push("ostrzeżenie / aktywny: tak lub nie");
+            const istnieje = Number.isInteger(nr) && !!pozycja(nr);
+            if (istnieje && !nadpisz && !bledy.length && !pominiety) bledy.push("numer jest już w katalogu");
+            return { wiersz: i + 2, nr, nazwa, pominiety, doInnych, autor: kategoria === "MUZYKA" ? pole("autor") : "", kategoria, jezyk: kategoria === "MUZYKA" ? "" : jezyk,
+                     glos: kategoria === "MUZYKA" ? "" : glos, powt, ostrzezenie, aktywny, istnieje, bledy };
+        });
+        if (out.length > 300) throw new Error("Najwyżej 300 nagrań w jednym pliku");
+        return out;
+    }
+    let importWiersze = null;
+    function renderImport() {
+        try { importDane = przygotujImport(importWiersze); }
+        catch (err) { toast(err.message, true); $("imp").hidden = true; return; }
+        const zle = importDane.filter((d) => d.bledy.length).length, pom = importDane.filter((d) => d.pominiety && !d.bledy.length).length;
+        const akt = importDane.filter((d) => d.istnieje && !d.bledy.length && !d.pominiety).length, doImp = importDane.length - zle - pom;
+        $("imp").hidden = false;
+        $("imp-tyt").textContent = `Plik: ${importDane.length} pozycji` + (zle ? ` — błędy: ${zle}` : " — bez błędów") + (pom ? ` — pominięte (0001–0020): ${pom}` : "");
+        $("imp-tab").innerHTML = importDane.map((d) => `<tr class="${d.bledy.length ? "blad" : d.pominiety ? "pom" : d.istnieje ? "akt" : "nowe"}">
+            <td>${d.wiersz}</td><td>${Number.isInteger(d.nr) ? nr4(d.nr) : "?"}</td><td>${esc(d.nazwa)}</td><td>${esc(d.autor)}</td>
+            <td>${d.kategoria ? esc(KATEGORIE[d.kategoria]) : "?"}</td><td>${d.kategoria === "MUZYKA" ? "—" : esc(d.jezyk + (d.glos ? "/" + d.glos : ""))}</td>
+            <td>${d.powt === 0 ? "pętla" : d.powt > 0 ? "×" + d.powt : "?"}</td>
+            <td class="st">${d.bledy.length ? "✕ " + esc(d.bledy.join("; ")) : d.pominiety ? "– pominięte: nagranie centrali (0001–0020)"
+                : (d.istnieje ? "↻ aktualizacja" : "✓ nowe") + (d.doInnych ? " → kategoria „Inne”" : "")}</td></tr>`).join("");
+        $("imp-ok").disabled = zle > 0 || doImp <= 0;
+        $("imp-ok").textContent = `Importuj ${doImp} pozycji` + (akt ? ` (w tym ${akt} aktualizacji)` : "");
+        $("imp-info").textContent = zle ? "Popraw błędy w pliku i wczytaj go ponownie — import zapisuje wszystko albo nic." : "";
+    }
+    $("imp-plik").addEventListener("change", async (e) => {
+        const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+        if (f.size > 500000) { toast("Plik jest za duży (max 500 kB)", true); return; }
+        let tekst = await f.text();
+        if (tekst.includes("\ufffd")) {                 // nie UTF-8 (np. "CSV" ze starego Excela) - probuj Windows-1250
+            try { tekst = new TextDecoder("windows-1250").decode(await f.arrayBuffer()); } catch (err) {}
+        }
+        importWiersze = czytajCsv(tekst); renderImport();
+    });
+    $("imp-nadpisz").addEventListener("change", () => importWiersze && renderImport());
+    // Eksport calego katalogu (kopia zapasowa) - ten sam format co szablon, mozna go wczytac z powrotem
+    $("imp-eksport").addEventListener("click", () => {
+        const pole = (v) => { const t = String(v ?? ""); return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        const wiersze = [IMPORT_KOLUMNY.join(";"), ...[...katalog].sort((a, b) => a.nr - b.nr).map((k) => [
+            nr4(k.nr), k.nazwa, k.autor || "", KATEGORIE[k.kategoria] || k.kategoria, k.jezyk || "", k.glos || "",
+            k.powt === 0 ? "pętla" : k.powt, k.ostrzezenie ? "tak" : "nie", k.aktywny ? "tak" : "nie"].map(pole).join(";"))];
+        const blob = new Blob(["\ufeff" + wiersze.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+        a.download = `katalog_DSO_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        toast(`Wyeksportowano ${katalog.length} nagrań`);
+    });
+    $("imp-anuluj").addEventListener("click", () => { $("imp").hidden = true; importWiersze = null; });
+    $("imp-ok").addEventListener("click", async () => {
+        try {
+            const r = await post("/api/dso/katalog/import", { nadpisz: $("imp-nadpisz").checked,
+                wiersze: importDane.filter((d) => !d.pominiety).map(({ nr, nazwa, autor, kategoria, jezyk, glos, powt, ostrzezenie, aktywny }) => ({ nr, nazwa, autor, kategoria, jezyk, glos, powt, ostrzezenie, aktywny })) });
+            toast(`Zaimportowano: dodano ${r.dodano}, zaktualizowano ${r.zaktualizowano}`);
+            $("imp").hidden = true; importWiersze = null; await fetchKatalog(); fetchDziennik();
+        } catch (err) { if (err.message !== "session") toast(err.message, true); }
+    });
+
+    async function fetchKatalog() {
+        katalog = await api("/api/dso/katalog");
+        renderKatalog(); renderStan(); renderUtwory(); renderOtwarta();
+    }
+
+    // --- dziennik: audyt WWW (akcje DSO) + na zywo wpisy centrali "DSO ..." ---
+    async function fetchDziennik() {
+        try {
+            const a = await api("/api/audit");
+            a.forEach((x) => { if (x.action.startsWith("DSO")) audytId.set(x.id, x); });
+            const ostL = a.find((x) => x.action === "DSO MUZYKA" && /^playlista „/.test(x.detail));
+            if (ostL && !grajacaNazwa) { grajacaNazwa = ostL.detail.replace(/^playlista „(.*)” —.*$/, "$1"); renderGracz(); }
+            const z = dziennik.filter((x) => x.central);
+            dziennik = a.filter((x) => x.action.startsWith("DSO")).map((x) => ({ ts: x.ts, a: x.action, d: x.detail, kto: x.email }));
+            dziennik = [...z, ...dziennik].sort((p, q) => String(q.ts).localeCompare(String(p.ts))).slice(0, 80);
+            renderDziennik();
+        } catch (e) {}
+    }
+    function renderDziennik() {
+        $("log").innerHTML = dziennik.length ? dziennik.map((x) => `
+            <li class="${x.central ? "central" : ""}${/ODRZUC|PRZERW|NIE WYSŁANO/.test(x.a + x.d) ? " reject" : ""}">
+                <span class="t">${esc(x.central ? x.tsTxt : new Date(x.ts).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "medium" }))} · ${esc(x.kto)}</span>
+                <span class="a">${esc(x.a)}</span> ${esc(x.d)}</li>`).join("") : `<li class="muted">Brak działań DSO.</li>`;
+    }
+
+    // --- MQTT (konto tylko-do-odczytu) ---
+    function polacz() {
+        client.connect({
+            useSSL: true, userName: mqttCfg.username, password: mqttCfg.password,
+            onSuccess: () => [topics.dso, topics.alarms, topics.status, topics.activity, topics.logs].forEach((t) => client.subscribe(t)),
+            onFailure: () => { online = null; renderStan(); setTimeout(polacz, 5000); },
+        });
+    }
+    function onMsg(m) {
+        const t = m.destinationName;
+        try {
+            if (t === topics.status) { online = m.payloadString === "ONLINE"; renderStan(); return; }
+            const d = JSON.parse(m.payloadString);
+            if (t === topics.dso) {
+                // tryb losowo/powtarzanie z centrali - tylko gdy sie zmienil (np. ustawil go inny operator)
+                if (d.ln && typeof d.lt === "number" && d.lt !== (dso && dso.lt)) tryb = d.lt & 3;
+                dso = d; ustawieniaZeStanu(); renderStan(); pokazWynikCentrali();
+            } else if (t === topics.alarms) {
+                stanAlarm = Number(d.code) || 0; renderStan();
+            } else if (t === topics.logs && String(d.st || "").startsWith("DSO")) {
+                dziennik.unshift({ central: true, ts: new Date().toISOString(), tsTxt: "centrala " + (d.ts || ""), a: d.st, d: "", kto: d.zo });
+                renderDziennik();
+            } else if (t === topics.activity && String(d.action || "").startsWith("DSO")) {
+                fetchDziennik();
+                if (String(d.action).startsWith("DSO KATALOG")) fetchKatalog();
+                if (String(d.action).startsWith("DSO PLAYLISTA")) fetchPlaylisty();
+            }
+        } catch (e) { console.error(e); }
+    }
+
+    $("logout").addEventListener("click", async () => {
+        try { await fetch("/api/logout", { method: "POST", credentials: "same-origin" }); } catch (e) {}
+        location.href = "/login";
+    });
+
+    async function init() {
+        try {
+            const cfg = await api("/api/config?strona=dso");
+            me = cfg.user; mqttCfg = cfg.mqtt; topics = cfg.topics;
+            $("me").textContent = me.email;
+            $("me-role").textContent = me.roleName || me.role; $("me-role").className = "role " + me.role;
+            $("link-konta").hidden = !rola("admin");
+            $("sec-ust").hidden = !rola("serwis");
+            await fetchKatalog();
+            await fetchPlaylisty();
+            await fetchDziennik();
+            if (!topics.dso) { online = true; renderStan(); return; }   // stary worker
+            client = new Paho.MQTT.Client(mqttCfg.host, Number(mqttCfg.port), mqttCfg.path, "sap-dso-" + Math.random().toString(16).slice(2, 10));
+            client.onMessageArrived = onMsg;
+            client.onConnectionLost = () => { online = null; renderStan(); setTimeout(polacz, 3000); };
+            polacz();
+        } catch (e) {
+            if (e.message !== "session") toast("Nie udało się uruchomić panelu DSO: " + e.message, true);
+        }
+    }
+    document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

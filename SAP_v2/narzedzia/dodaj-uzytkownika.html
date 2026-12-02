@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel SAP – nowe konto</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #12121a; color: #f5f6fa; margin: 0; padding: 24px; display: flex; justify-content: center; }
+        .card { background: #1e1e2b; border: 1px solid #2c2c3e; border-radius: 12px; padding: 24px; width: 100%; max-width: 640px; }
+        h1 { font-size: 1.2rem; margin-top: 0; }
+        p, li { color: #a4b0be; font-size: 0.9rem; line-height: 1.5; }
+        label { display: block; margin: 14px 0 6px; font-size: 0.85rem; color: #a4b0be; }
+        input, select { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #3d3d4a; background: #15151e; color: #f5f6fa; font-size: 1rem; }
+        button { margin-top: 18px; padding: 11px 18px; border: none; border-radius: 8px; background: #3498db; color: #fff; font-weight: bold; cursor: pointer; font-size: 0.95rem; }
+        textarea { width: 100%; box-sizing: border-box; height: 110px; margin-top: 16px; background: #0d0d14; color: #87c540; border: 1px solid #3d3d4a; border-radius: 8px; padding: 10px; font-family: Consolas, monospace; font-size: 0.85rem; }
+        .err { color: #ff8a80; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>Panel SAP – generator nowego konta</h1>
+    <p>Ten plik działa <b>lokalnie na Twoim komputerze</b> (nic nie jest nigdzie wysyłane). Tworzy skrót hasła (PBKDF2-SHA256, 100 000 iteracji, losowa sól) i gotowe polecenie SQL do wklejenia w konsoli bazy D1.</p>
+
+    <label for="login">Login (małe litery, cyfry, kropka, myślnik)</label>
+    <input id="login" autocomplete="off" spellcheck="false" placeholder="np. igor">
+
+    <label for="rola">Rola</label>
+    <select id="rola">
+        <option value="operator">operator – obsługa panelu i komunikaty DSO na żądanie</option>
+        <option value="serwis">serwis – wszystko poza kontami (m.in. konfiguracja DSO)</option>
+        <option value="admin">administrator – wszystko + konta i role</option>
+    </select>
+
+    <label for="pass">Hasło (min. 8 znaków)</label>
+    <input id="pass" type="password" autocomplete="new-password">
+
+    <label for="pass2">Powtórz hasło</label>
+    <input id="pass2" type="password" autocomplete="new-password">
+
+    <button id="gen">Generuj polecenie SQL</button>
+    <p id="msg"></p>
+    <textarea id="out" readonly placeholder="Tu pojawi się polecenie SQL..."></textarea>
+    <button id="copy">Kopiuj do schowka</button>
+
+    <p><b>Co dalej:</b> Cloudflare → Storage &amp; databases → D1 → <b>sap-db</b> → zakładka <b>Console</b> → wklej polecenie → <b>Execute</b>.</p>
+    <p><b>Od wersji 2.1</b> konta, hasła i role zakłada administrator na stronie <b>/konta</b> w panelu. Ten generator służy
+       do założenia <b>pierwszego administratora</b> albo awaryjnie (np. zapomniane hasło jedynego administratora).
+       Wcześniej wdróż panel 2.1 i otwórz go raz – dopiero wtedy w bazie istnieje kolumna <code>role</code>.</p>
+    <p>Polecenie dla istniejącego loginu zastępuje jego hasło i rolę.<br>
+       Zablokowanie konta: <code>UPDATE users SET active = 0 WHERE login = 'login';</code></p>
+</div>
+
+<script>
+    const toHex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+    const msg = document.getElementById("msg");
+
+    document.getElementById("gen").addEventListener("click", async () => {
+        const login = document.getElementById("login").value.trim().toLowerCase();
+        const pass = document.getElementById("pass").value;
+        const pass2 = document.getElementById("pass2").value;
+        const rola = document.getElementById("rola").value;
+        document.getElementById("out").value = "";
+        msg.className = "err";
+
+        if (!/^[a-z0-9._-]{2,64}$/.test(login)) { msg.textContent = "Login: 2–64 znaki, tylko a-z, 0-9, kropka, myślnik, podkreślnik."; return; }
+        if (pass.length < 8) { msg.textContent = "Hasło musi mieć co najmniej 8 znaków."; return; }
+        if (pass !== pass2) { msg.textContent = "Hasła się różnią."; return; }
+        if (!window.crypto || !crypto.subtle) { msg.textContent = "Ta przeglądarka nie obsługuje WebCrypto – otwórz plik w Chrome, Edge lub Firefox."; return; }
+
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+        const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
+
+        document.getElementById("out").value =
+            `CREATE TABLE IF NOT EXISTS users (login TEXT PRIMARY KEY, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, ` +
+            `active INTEGER NOT NULL DEFAULT 1, role TEXT NOT NULL DEFAULT 'operator', ` +
+            `created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));\n` +
+            `INSERT INTO users (login, pass_hash, salt, role) VALUES ('${login}', '${toHex(bits)}', '${toHex(salt)}', '${rola}') ` +
+            `ON CONFLICT(login) DO UPDATE SET pass_hash = excluded.pass_hash, salt = excluded.salt, role = excluded.role, active = 1;`;
+        document.getElementById("pass").value = "";
+        document.getElementById("pass2").value = "";
+        msg.className = "";
+        msg.textContent = "Gotowe. Skopiuj polecenie i wklej w konsoli D1.";
+    });
+
+    document.getElementById("copy").addEventListener("click", async () => {
+        const v = document.getElementById("out").value;
+        if (!v) return;
+        try { await navigator.clipboard.writeText(v); msg.textContent = "Skopiowano do schowka."; }
+        catch (e) { document.getElementById("out").select(); document.execCommand("copy"); msg.textContent = "Skopiowano."; }
+    });
+</script>
+</body>
+</html>

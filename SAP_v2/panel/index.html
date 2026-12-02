@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wizualizacja Centrali SAP v2.2</title>
+    <link id="favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%232ecc71'/%3E%3C/svg%3E">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #12121a;
+            --panel-bg: #1e1e2b;
+            --text-main: #f5f6fa;
+            --accent: #3498db;
+            --danger: #e74c3c;
+            --warning: #f1c40f;
+            --success: #2ecc71;
+            --lcd-bg: #87c540; 
+            --lcd-text: #0f1c05; 
+        }
+
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 20px; display: flex; justify-content: center; -webkit-text-size-adjust: 100%; }
+        
+        .dashboard { display: grid; grid-template-columns: minmax(300px, 1fr) 350px 320px; gap: 20px; max-width: 1340px; width: 100%; }
+
+        /* --- Pasek sesji (kto jest zalogowany, kto steruje) --- */
+        .session-bar { position: relative; z-index: 60; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; background: var(--panel-bg); border: 1px solid #2c2c3e; border-radius: 12px; padding: 10px 16px; font-size: 0.85rem; }
+        .session-bar .who { color: #a4b0be; }
+        .session-bar .who b { color: var(--text-main); }
+        .operator { margin-left: auto; padding: 4px 10px; border-radius: 6px; background: #15151e; color: #a4b0be; }
+        .nav-btn { background: #15151e; color: #74b9ff; border: 1px solid rgba(52, 152, 219, 0.5); border-radius: 6px; padding: 4px 12px; font-size: 0.85rem; font-weight: bold; text-decoration: none; }
+        .nav-btn:hover { background: rgba(52, 152, 219, 0.15); }
+        .role-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.72rem; font-weight: bold; background: #2d3446; color: #dfe6e9; }
+        .role-badge.admin { background: rgba(155, 89, 182, 0.3); color: #e0b3ff; }
+        .role-badge.serwis { background: rgba(241, 196, 15, 0.2); color: #ffeaa7; }
+        .role-badge:empty { display: none; }
+        .logout-btn { background: #15151e; color: #ff8a80; border: 1px solid rgba(231, 76, 60, 0.5); border-radius: 6px; padding: 4px 12px; font-size: 0.85rem; font-weight: bold; cursor: pointer; }
+        .logout-btn:hover { background: rgba(231, 76, 60, 0.15); }
+        .operator.other { background: rgba(241, 196, 15, 0.15); color: var(--warning); border: 1px solid rgba(241, 196, 15, 0.4); }
+
+        .panel { background-color: var(--panel-bg); border-radius: 12px; padding: 20px; box-shadow: 0 8px 25px rgba(0,0,0,0.5); display: flex; flex-direction: column; border: 1px solid #2c2c3e; min-width: 0; }
+        h2 { margin-top: 0; color: var(--text-main); font-size: 1.2rem; border-bottom: 2px solid #3d3d4a; padding-bottom: 10px; margin-bottom: 15px;}
+
+        .top-bar { display: flex; justify-content: space-between; background-color: #000; padding: 10px 20px; border-radius: 8px; border: 2px solid #333; margin-bottom: 15px; font-family: 'Courier New', Courier, monospace; }
+        .clock { font-size: 1.8rem; color: #ff3f34; font-weight: bold; }
+        .timer { font-size: 1.8rem; color: #ff3f34; font-weight: bold; min-width: 150px; text-align: right; }
+        .timer.active { color: #f1c40f; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        .lcd-container { background-color: #111; padding: 20px; border-radius: 12px; margin-bottom: 20px; display: flex; justify-content: center; border: 2px solid #444; box-shadow: inset 0 0 20px rgba(0,0,0,0.8); overflow-x: auto; }
+        /* Rozmiar czcionki skaluje sie z szerokoscia ekranu, zeby 16 znakow zawsze sie miescilo */
+        .lcd-screen { background-color: var(--lcd-bg); color: var(--lcd-text); font-family: 'Courier New', Courier, monospace; font-size: clamp(0.95rem, 4.6vw, 1.5rem); font-weight: 900; padding: 15px 20px; border-radius: 4px; border: 4px solid #0a0a0a; white-space: pre; line-height: 1.2; letter-spacing: clamp(0px, 0.35vw, 2px); width: fit-content; }
+
+        .diag-grid { display: flex; flex-direction: column; gap: 8px; font-size: 0.85rem; background: #15151e; padding: 15px; border-radius: 8px; border-left: 4px solid var(--accent); }
+        .diag-row { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed #2c2c3e; padding-bottom: 6px; margin-bottom: 2px;}
+        .diag-row:last-child { border-bottom: none; }
+        .diag-val { font-weight: bold; text-align: right; overflow-wrap: anywhere; }
+        .val-good { color: var(--success); }
+        .val-bad { color: var(--danger); }
+        .val-warn { color: var(--warning); }
+
+        .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
+        .key { height: 70px; border-radius: 8px; border: none; cursor: pointer; background: #3a3a4d; color: white; transition: 0.1s; box-shadow: 0 5px 0 #23232f; display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
+        .key:active { transform: translateY(5px); box-shadow: 0 0 0 #23232f; }
+        .key .main { font-size: 24px; font-weight: bold; }
+        .key .sub { font-size: 9px; letter-spacing: 0.3px; color: #a4b0be; margin-top: 3px; font-weight: bold; white-space: nowrap; }
+        .key-red { background: #c0392b; box-shadow: 0 5px 0 #8c261c; }
+        .key-red:active { box-shadow: 0 0 0 #8c261c; }
+        .key-red .sub { color: #ffcccc; }
+        .key.sending { outline: 2px solid var(--accent); }
+        .keypad.disabled .key { opacity: 0.45; pointer-events: none; }
+        .keypad-note { font-size: 0.8rem; color: #a4b0be; line-height: 1.4; }
+
+        /* --- Zakladki: Pamiec zdarzen / Audyt WWW --- */
+        .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+        .tab { flex: 1; background: #15151e; color: #a4b0be; border: 1px solid #2c2c3e; border-radius: 8px; padding: 8px; font-weight: bold; cursor: pointer; font-size: 0.85rem; }
+        .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+        .live-log-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-height: 200px; overflow-y: auto; padding-right: 5px; }
+        .live-log-list[hidden] { display: none; }
+        .live-log-list::-webkit-scrollbar { width: 6px; }
+        .live-log-list::-webkit-scrollbar-thumb { background-color: var(--accent); border-radius: 3px; }
+        .live-log-list::-webkit-scrollbar-track { background: #15151e; }
+        
+        .live-log-item { background: #15151e; border-left: 4px solid var(--accent); padding: 12px; border-radius: 6px; font-size: 0.85rem; overflow-wrap: anywhere; }
+        .log-time { color: #a4b0be; font-size: 0.8rem; margin-bottom: 4px; display: block; font-family: monospace;}
+        .log-state { font-weight: bold; color: #f5f6fa; }
+        .log-zone { color: var(--warning); margin-left: 5px; }
+        .live-log-item.log-reset { background: rgba(255, 71, 87, 0.15); border-left: 4px solid #ff4757; border-right: 1px solid rgba(255, 71, 87, 0.3); }
+        .live-log-item.log-reset .log-state { color: #ff4757; letter-spacing: 0.5px; }
+        .live-log-item.log-reset .log-zone { color: #ffffff; background: #ff4757; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 0.75rem; }
+        .live-log-item.audit { border-left-color: #8e44ad; }
+        .live-log-item.audit.login { border-left-color: var(--success); }
+        .live-log-item.audit.ack { border-left-color: var(--warning); background: rgba(241, 196, 15, 0.1); }
+        .live-log-item.audit.failed { border-left-color: var(--danger); background: rgba(231, 76, 60, 0.12); }
+        .audit-ip { color: #a4b0be; font-family: monospace; font-size: 0.8rem; display: block; margin-top: 4px; }
+
+        /* --- Komunikaty (toast) --- */
+        .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #2f3640; color: #fff; padding: 12px 18px; border-radius: 8px; box-shadow: 0 8px 25px rgba(0,0,0,0.5); font-size: 0.9rem; z-index: 10; max-width: calc(100% - 40px); text-align: center; }
+        .toast.error { background: var(--danger); }
+        .toast[hidden] { display: none; }
+
+        /* --- Przycisk dzwieku alarmow (pasek sesji) --- */
+        .sound-btn { border-radius: 6px; padding: 4px 12px; font-size: 0.85rem; font-weight: bold; cursor: pointer; border: 1px solid; }
+        .sound-btn.off { background: rgba(231, 76, 60, 0.15); color: #ff8a80; border-color: rgba(231, 76, 60, 0.6); animation: blink 1.2s infinite; }
+        .sound-btn.muted { background: rgba(231, 76, 60, 0.15); color: #ff8a80; border-color: rgba(231, 76, 60, 0.6); }
+        .sound-btn.on { background: rgba(46, 204, 113, 0.12); color: var(--success); border-color: rgba(46, 204, 113, 0.5); }
+
+        /* --- ALARMOWANIE STANOWISKA: nakladka pelnoekranowa --- */
+        .alarm-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 0, 0, 0.82); }
+        .alarm-overlay[hidden], .alarm-banner[hidden] { display: none; }
+        .alarm-overlay::before { content: ""; position: absolute; inset: 0; border: 14px solid var(--alarm-color); animation: alarmPulse 1s infinite; pointer-events: none; }
+        @keyframes alarmPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+        .alarm-card { position: relative; background: #1e1e2b; border: 3px solid var(--alarm-color); border-radius: 16px; padding: 28px; width: 100%; max-width: 560px; text-align: center; box-shadow: 0 0 60px var(--alarm-color); }
+        .alarm-icon { font-size: 3.2rem; line-height: 1; }
+        .alarm-title { font-size: clamp(1.8rem, 7vw, 2.8rem); font-weight: 900; color: var(--alarm-color); margin: 10px 0 4px; letter-spacing: 1px; }
+        .alarm-hint { color: #f5f6fa; font-size: 1rem; margin-bottom: 16px; }
+        .alarm-meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: left; background: #15151e; border-radius: 10px; padding: 12px 16px; font-size: 0.95rem; margin-bottom: 16px; }
+        .alarm-meta dt { color: #a4b0be; } .alarm-meta dd { margin: 0; font-weight: bold; overflow-wrap: anywhere; }
+        .alarm-countdown { font-family: 'Courier New', monospace; font-size: 2.4rem; font-weight: 900; color: var(--alarm-color); margin-bottom: 14px; }
+        .alarm-countdown[hidden] { display: none; }
+        .alarm-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+        .alarm-actions button { flex: 1 1 150px; padding: 14px 12px; border-radius: 10px; border: none; font-size: 1rem; font-weight: bold; cursor: pointer; color: #fff; }
+        .alarm-actions button[hidden] { display: none; }
+        .btn-mute { background: #3a3a4d; }
+        .btn-panel { background: #2f3640; border: 1px solid #555 !important; }
+        .btn-key { background: var(--alarm-color); color: #111 !important; font-size: 1.3rem !important; padding: 18px 12px !important; }
+        .btn-key:disabled { opacity: 0.6; cursor: wait; }
+        .alarm-muted-note { margin-top: 12px; color: #a4b0be; font-size: 0.85rem; }
+
+        /* --- Ramka wokol strony: pulsuje przy alarmie, STALA przy weryfikacji (T2) --- */
+        .alarm-frame { position: fixed; inset: 0; z-index: 45; border: 8px solid var(--alarm-color); pointer-events: none; }
+        .alarm-frame[hidden] { display: none; }
+        .alarm-frame.pulse { animation: alarmPulse 1s infinite; }
+        .banner-timer { font-family: 'Courier New', monospace; font-size: 1.3rem; font-weight: 900; background: rgba(0,0,0,0.75); color: #fff; padding: 2px 10px; border-radius: 6px; }
+        .banner-timer[hidden] { display: none; }
+        .alarm-banner.steady { animation: none; }
+
+        /* --- Zwiniety alarm: pasek u gory strony --- */
+        .alarm-banner { position: sticky; top: 0; z-index: 40; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 10px; background: var(--alarm-color); color: #111; font-weight: bold; animation: alarmPulse 1.6s infinite; }
+        .alarm-banner.muted { animation: none; }
+        .alarm-banner .grow { flex: 1; min-width: 160px; }
+        .alarm-banner button { border: none; border-radius: 6px; padding: 6px 12px; font-weight: bold; cursor: pointer; background: rgba(0,0,0,0.75); color: #fff; }
+
+        /* --- Tablet: 2 kolumny, dziennik na cala szerokosc pod spodem --- */
+        @media (max-width: 1100px) {
+            .dashboard { grid-template-columns: 1fr 340px; }
+            .panel-logs { grid-column: 1 / -1; }
+            .panel-logs .live-log-list { flex: none; max-height: 420px; }
+        }
+        /* --- Telefon: 1 kolumna --- */
+        @media (max-width: 760px) {
+            body { padding: 10px; }
+            .dashboard { grid-template-columns: 1fr; gap: 12px; }
+            .panel { padding: 14px; }
+            .session-bar { padding: 10px 12px; }
+            .operator { margin-left: 0; }
+            .lcd-container { padding: 10px; margin-bottom: 14px; }
+            .lcd-screen { padding: 10px 12px; border-width: 3px; }
+            .top-bar { padding: 8px 12px; }
+            .clock, .timer { font-size: 1.5rem; }
+            .key { height: 62px; }
+            .panel-logs .live-log-list { max-height: 60vh; }
+            /* Na telefonie klawiatura zaraz pod wyswietlaczem, diagnostyka nizej */
+            .panel-lcd { display: contents; }
+            .panel-lcd > .lcd-block { order: 1; }
+            .panel-keys { order: 2; }
+            .panel-lcd > .diag-block { order: 3; }
+            .panel-logs { order: 4; }
+            .lcd-block, .diag-block { background-color: var(--panel-bg); border-radius: 12px; padding: 14px; border: 1px solid #2c2c3e; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="dashboard">
+
+        <div class="session-bar">
+            <span class="who">Zalogowany: <b id="me-email">…</b> <span id="me-role" class="role-badge"></span> · IP: <b id="me-ip">…</b></span>
+            <a class="nav-btn" href="/dso">🔊 Panel DSO</a>
+            <a class="nav-btn" id="nav-konta" href="/konta" hidden>👤 Konta</a>
+            <span id="operator" class="operator">Brak aktywności innych operatorów</span>
+            <button id="sound-toggle" class="sound-btn off" type="button">🔇 Włącz dźwięk alarmów</button>
+            <button id="logout" class="logout-btn" type="button">Wyloguj</button>
+        </div>
+
+        <div id="alarm-banner" class="alarm-banner" hidden>
+            <span id="banner-text" class="grow"></span>
+            <span id="banner-timer" class="banner-timer" hidden></span>
+            <button id="banner-mute" type="button">🔇 Wycisz stanowisko</button>
+        </div>
+        
+        <div class="panel panel-lcd">
+            <div class="lcd-block">
+                <h2>Wizualizacja Systemu SAP</h2>
+                
+                <div class="top-bar">
+                    <div id="sys-clock" class="clock">--:--</div>
+                    <div id="sys-timer" class="timer">--:--</div>
+                </div>
+
+                <div class="lcd-container">
+                    <div id="lcd" class="lcd-screen">INICJALIZACJA...
+
+CZEKAM NA DANE..
+Z SERWERA MQTT..</div>
+                </div>
+            </div>
+
+            <div class="diag-block">
+                <h2>Status Łączności i Diagnostyka</h2>
+                <div class="diag-grid">
+                    <div class="diag-row"><span>Panel WWW ↔ Broker MQTT:</span><span id="diag-web-mqtt" class="diag-val val-warn">ŁĄCZENIE...</span></div>
+                    <div class="diag-row"><span>Centrala ↔ Broker MQTT:</span><span id="diag-esp-mqtt" class="diag-val val-bad">BRAK DANYCH</span></div>
+                    <div class="diag-row"><span>Centrala ↔ Sieć Wi-Fi:</span><span id="diag-esp-wifi" class="diag-val val-bad">BRAK DANYCH</span></div>
+                    <div class="diag-row"><span>Wersja centrali / panelu:</span><span id="diag-fw" class="diag-val">-- / v2.0</span></div>
+                    <div class="diag-row"><span>IP Centrali (Lokalny):</span><span id="diag-esp-ip" class="diag-val">---.---.---.---</span></div>
+                    <div class="diag-row"><span>Moc sygnału Wi-Fi (RSSI):</span><span id="diag-rssi" class="diag-val">-- dBm</span></div>
+                    <div class="diag-row"><span>Ostatnia aktualizacja (Ping):</span><span id="diag-last" class="diag-val">--:--:--</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel panel-keys">
+            <h2>Panel Sterowania</h2>
+            <div id="keypad" class="keypad disabled">
+                <button class="key" data-key="1"><span class="main">1</span><span class="sub">&nbsp;</span></button>
+                <button class="key" data-key="2"><span class="main">2</span><span class="sub">▲ GÓRA</span></button>
+                <button class="key" data-key="3"><span class="main">3</span><span class="sub">&nbsp;</span></button>
+                <button class="key key-red" data-key="A"><span class="main">A</span><span class="sub">POTWIERDŹ/SYNC</span></button>
+
+                <button class="key" data-key="4"><span class="main">4</span><span class="sub">◄ LEWO</span></button>
+                <button class="key" data-key="5"><span class="main">5</span><span class="sub">&nbsp;</span></button>
+                <button class="key" data-key="6"><span class="main">6</span><span class="sub">PRAWO ►</span></button>
+                <button class="key key-red" data-key="B"><span class="main">B</span><span class="sub">KASOWANIE</span></button>
+
+                <button class="key" data-key="7"><span class="main">7</span><span class="sub">&nbsp;</span></button>
+                <button class="key" data-key="8"><span class="main">8</span><span class="sub">▼ DÓŁ</span></button>
+                <button class="key" data-key="9"><span class="main">9</span><span class="sub">&nbsp;</span></button>
+                <button class="key key-red" data-key="C"><span class="main">C</span><span class="sub">COFNIJ</span></button>
+
+                <button class="key key-red" data-key="*"><span class="main">*</span><span class="sub">WYLOGUJ</span></button>
+                <button class="key" data-key="0"><span class="main">0</span><span class="sub">&nbsp;</span></button>
+                <button class="key key-red" data-key="#"><span class="main">#</span><span class="sub">ENTER</span></button>
+                <button class="key key-red" data-key="D"><span class="main">D</span><span class="sub">MENU</span></button>
+            </div>
+            <p class="keypad-note">Każde naciśnięcie jest zapisywane w dzienniku audytu (użytkownik, adres IP, czas). Cyfry wpisywane jako hasło są ukrywane.</p>
+        </div>
+
+        <div class="panel panel-logs">
+            <div class="tabs">
+                <button class="tab active" data-tab="events">Pamięć zdarzeń</button>
+                <button class="tab" data-tab="audit">Audyt WWW</button>
+            </div>
+            <ul id="live-logs-container" class="live-log-list">
+                <li class="live-log-item">Czekam na dane...</li>
+            </ul>
+            <ul id="audit-container" class="live-log-list" hidden>
+                <li class="live-log-item">Czekam na dane...</li>
+            </ul>
+        </div>
+
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- ALARMOWANIE STANOWISKA OPERATORA -->
+    <div id="alarm-frame" class="alarm-frame" hidden></div>
+    <div id="alarm-overlay" class="alarm-overlay" hidden role="alertdialog" aria-labelledby="alarm-title">
+        <div class="alarm-card">
+            <div id="alarm-icon" class="alarm-icon"></div>
+            <div id="alarm-title" class="alarm-title"></div>
+            <div id="alarm-hint" class="alarm-hint"></div>
+            <div id="alarm-countdown" class="alarm-countdown" hidden></div>
+            <dl class="alarm-meta">
+                <dt>Strefa:</dt><dd id="alarm-zone">—</dd>
+                <dt>Linia:</dt><dd id="alarm-line">—</dd>
+                <dt>Czujka:</dt><dd id="alarm-det">—</dd>
+                <dt>Od:</dt><dd id="alarm-since">—</dd>
+            </dl>
+            <div class="alarm-actions">
+                <button id="alarm-key-a" class="btn-key" type="button">✔ Potwierdź alarm</button>
+            </div>
+            <div id="alarm-pending" class="alarm-muted-note" hidden>Wysłano potwierdzenie do centrali — czekam na przejście w weryfikację (T2)…</div>
+        </div>
+    </div>
+
+   <script>
+        // =============================================================
+        //  Konfiguracja przychodzi z /api/config (dostepne tylko po
+        //  zalogowaniu - sesja 24 h w bazie D1). W kodzie strony nie ma
+        //  zadnych hasel.
+        // =============================================================
+        let client = null;
+        let mqttCfg = null;
+        let me = { email: "", ip: "" };
+        let topicTelemetry, topicAlarms, topicLogs, topicStatus, topicActivity;
+        let panelLoginActive = false;   // centrala czeka na haslo -> cyfry maskowane w audycie
+
+        function showToast(text, isError = false) {
+            const t = document.getElementById("toast");
+            t.textContent = text;
+            t.className = "toast" + (isError ? " error" : "");
+            t.hidden = false;
+            clearTimeout(showToast._t);
+            showToast._t = setTimeout(() => { t.hidden = true; }, 4000);
+        }
+
+        // Wygasla sesja (24 h) albo wylogowanie na innym urzadzeniu -> ekran logowania
+        function sessionExpired() {
+            showToast("Sesja wygasła — przechodzę do logowania...", true);
+            setTimeout(() => { location.href = "/login"; }, 1500);
+        }
+
+        async function api(path, options = {}) {
+            const res = await fetch(path, { credentials: "same-origin", ...options });
+            if (res.status === 401) { sessionExpired(); throw new Error("session"); }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.detail || data.error || ("HTTP " + res.status));
+            return data;
+        }
+
+        document.getElementById("logout").addEventListener("click", async () => {
+            try { await fetch("/api/logout", { method: "POST", credentials: "same-origin" }); } catch (e) {}
+            location.href = "/login";
+        });
+
+        async function init() {
+            try {
+                const cfg = await api("/api/config");
+                me = cfg.user;
+                mqttCfg = cfg.mqtt;
+                topicTelemetry = cfg.topics.telemetry;
+                topicAlarms = cfg.topics.alarms;
+                topicLogs = cfg.topics.logs;
+                topicStatus = cfg.topics.status;
+                topicActivity = cfg.topics.activity;
+
+                document.getElementById("me-email").textContent = me.email;
+                if (me.role) {
+                    const rb = document.getElementById("me-role");
+                    rb.textContent = me.roleName || me.role; rb.className = "role-badge " + me.role;
+                    document.getElementById("nav-konta").hidden = me.role !== "admin";
+                }
+                document.getElementById("me-ip").textContent = me.ip + (me.country ? " (" + me.country + ")" : "");
+
+                const clientId = "sap-web-" + Math.random().toString(16).slice(2, 10);
+                client = new Paho.MQTT.Client(mqttCfg.host, Number(mqttCfg.port), mqttCfg.path, clientId);
+                client.onConnectionLost = onConnectionLost;
+                client.onMessageArrived = onMessageArrived;
+
+                // Dziennik i audyt nie zaleza od brokera - laduja sie zawsze
+                fetchLogsFromCloud();
+                fetchAudit();
+                document.getElementById("keypad").classList.remove("disabled");
+                connectMQTT();
+            } catch (e) {
+                if (e.message !== "session") {
+                    document.getElementById("diag-web-mqtt").innerText = "BŁĄD KONFIGURACJI";
+                    document.getElementById("diag-web-mqtt").className = "diag-val val-bad";
+                    showToast("Nie udało się pobrać konfiguracji panelu: " + e.message, true);
+                }
+            }
+        }
+        document.addEventListener("DOMContentLoaded", init);
+
+        let watchdogTimer = null; 
+        
+        let localClock = new Date();
+        let isClockSynced = false;
+        
+        // Zmienne pomocnicze do odrysowywania LCD
+        const PANEL_WERSJA = "2.8";   // wersja panelu WWW (od 2.0 kolejne zmiany: 2.1, 2.2, ...)
+        let lcdPopupTimer = null;
+        let lastEg = null;      // ekran glowny czuwania z centrali: {t, c, w[], f}
+        let lastAlarmState = { code: 0, name: "CZUWANIE", zone: "CALY_OBIEKT", src: "SYSTEM", strefa: "", line: 0, det: "" };
+        let lastAccessLevel = 1;
+
+        function updateClockUI() {
+            if(!isClockSynced) return;
+            const hh = String(localClock.getHours()).padStart(2, '0');
+            const mm = String(localClock.getMinutes()).padStart(2, '0');
+            document.getElementById("sys-clock").innerText = `${hh}:${mm}`;
+        }
+
+        setInterval(() => {
+            if(isClockSynced) {
+                localClock.setSeconds(localClock.getSeconds() + 1);
+                updateClockUI();
+            }
+        }, 1000);
+        
+        let globalLogs = []; 
+
+        // Ochrona przed wstrzyknieciem HTML (dane z MQTT/D1 traktujemy jako tekst)
+        function escapeHtml(v) {
+            return String(v ?? "").replace(/[&<>"']/g, c => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+            }[c]));
+        }
+
+        async function fetchLogsFromCloud() {
+            try {
+                const logs = await api("/api/logs");
+                
+                globalLogs = logs.map(l => ({
+                    db_id: l.id,
+                    id: l.event_id,
+                    st: l.state,
+                    zo: l.zone,
+                    ts: l.timestamp
+                }));
+                renderLogs();
+            } catch (e) {
+                console.error("Błąd pobierania bazy z chmury: ", e);
+            }
+        }
+
+        function renderLogs() {
+            const logsContainer = document.getElementById("live-logs-container");
+            if (globalLogs.length === 0) {
+                logsContainer.innerHTML = `<li class="live-log-item">Brak zdarzeń.</li>`;
+                return;
+            }
+
+            let htmlContent = "";
+            globalLogs.forEach(log => {
+                const idStr = log.id < 10 ? '0' + log.id : log.id;
+                const st = String(log.st ?? "");
+                const zo = String(log.zo ?? "");
+                const isReset = (st === "PAMIEC" && zo.includes("RESET")) || st.includes("RESET");
+                const itemClass = isReset ? "live-log-item log-reset" : "live-log-item";
+
+                htmlContent += `
+                    <li class="${itemClass}">
+                        <span class="log-time">#${escapeHtml(idStr)} | ${escapeHtml(log.ts)}</span>
+                        <span class="log-state">${escapeHtml(st)}</span>
+                        <span class="log-zone">${escapeHtml(zo)}</span>
+                    </li>`;
+            });
+            logsContainer.innerHTML = htmlContent;
+        }
+
+        // ---------------- AUDYT WWW ----------------
+        let auditEntries = [];
+
+        async function fetchAudit() {
+            try {
+                auditEntries = await api("/api/audit");
+                renderAudit();
+            } catch (e) { console.error("Błąd pobierania audytu: ", e); }
+        }
+
+        function formatTs(iso) {
+            const d = new Date(iso);
+            return isNaN(d) ? String(iso) : d.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "medium" });
+        }
+
+        function renderAudit() {
+            const box = document.getElementById("audit-container");
+            if (auditEntries.length === 0) {
+                box.innerHTML = `<li class="live-log-item">Brak wpisów.</li>`;
+                return;
+            }
+            box.innerHTML = auditEntries.slice(0, 150).map(a => `
+                <li class="live-log-item audit${a.action === "LOGOWANIE" ? " login" : ""}${a.action === "LOGOWANIE NIEUDANE" ? " failed" : ""}${a.action === "ALARM PRZYJĘTY" ? " ack" : ""}">
+                    <span class="log-time">${escapeHtml(formatTs(a.ts))}</span>
+                    <span class="log-state">${escapeHtml(a.action)}</span>
+                    <span class="log-zone">${escapeHtml(a.detail)}</span>
+                    <span class="audit-ip">${escapeHtml(a.email)} · ${escapeHtml(a.ip)}${a.country ? " (" + escapeHtml(a.country) + ")" : ""}</span>
+                </li>`).join("");
+        }
+
+        // Kto jeszcze steruje centrala (na zywo, przez temat activity)
+        let lastOtherActivity = null;
+        function handleActivity(a) {
+            auditEntries.unshift(a);
+            renderAudit();
+            if (a.email !== me.email && a.action === "KLAWISZ") {
+                lastOtherActivity = { email: a.email, at: Date.now() };
+                updateOperatorBadge();
+            }
+        }
+        function updateOperatorBadge() {
+            const el = document.getElementById("operator");
+            if (lastOtherActivity && Date.now() - lastOtherActivity.at < 120000) {
+                const sec = Math.round((Date.now() - lastOtherActivity.at) / 1000);
+                el.textContent = `Uwaga: panelem steruje też ${lastOtherActivity.email} (${sec} s temu)`;
+                el.className = "operator other";
+            } else {
+                el.textContent = "Brak aktywności innych operatorów";
+                el.className = "operator";
+            }
+        }
+        setInterval(updateOperatorBadge, 5000);
+
+        // Zakladki
+        document.querySelectorAll(".tab").forEach(btn => btn.addEventListener("click", () => {
+            document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b === btn));
+            document.getElementById("live-logs-container").hidden = btn.dataset.tab !== "events";
+            document.getElementById("audit-container").hidden = btn.dataset.tab !== "audit";
+        }));
+
+        function connectMQTT() {
+          try {
+            client.connect({
+                useSSL: true,
+                userName: mqttCfg.username,
+                password: mqttCfg.password,
+                onSuccess: () => {
+                    document.getElementById("diag-web-mqtt").innerText = "POŁĄCZONO";
+                    document.getElementById("diag-web-mqtt").className = "diag-val val-good";
+                    
+                    // SUBSKRYPCJA NOWYCH KANAŁÓW
+                    client.subscribe(topicTelemetry);
+                    client.subscribe(topicAlarms);
+                    client.subscribe(topicLogs);
+                    client.subscribe(topicActivity);
+                    client.subscribe(topicStatus);
+                    AlarmStation.setBroker(true);
+                },
+                onFailure: (err) => {
+                    document.getElementById("diag-web-mqtt").innerText = "BŁĄD: " + (err.errorMessage || err.errorCode);
+                    document.getElementById("diag-web-mqtt").className = "diag-val val-bad";
+                    AlarmStation.setBroker(false);
+                    setTimeout(connectMQTT, 5000);
+                }
+            });
+          } catch (e) {
+            document.getElementById("diag-web-mqtt").innerText = "BŁĄD: " + e.message;
+            document.getElementById("diag-web-mqtt").className = "diag-val val-bad";
+            console.error("MQTT connect:", e);
+          }
+        }
+
+        function onConnectionLost() {
+            document.getElementById("diag-web-mqtt").innerText = "ROZŁĄCZONO";
+            document.getElementById("diag-web-mqtt").className = "diag-val val-bad";
+            AlarmStation.setBroker(false);
+            setTimeout(connectMQTT, 3000);
+        }
+
+        function pad16(str) { return (str + "                ").substring(0, 16); }
+        const LCD_LINES = 13;
+        // Uklada linie na wyswietlaczu: tresc od gory, "POZIOM DOST" zawsze w ostatniej linii
+        function lcdLayout(top, bottom) {
+            const lines = top.slice(0, LCD_LINES - 1);
+            while (lines.length < LCD_LINES - 1) lines.push("");
+            lines.push(bottom || "");
+            return lines.map(pad16).join("\n");
+        }
+        // "ETYKIETA: wartosc" w jednej linii, a gdy sie nie miesci - w dwoch
+        function kv(label, value) {
+            value = String(value || "—").toUpperCase();
+            return (label + " " + value).length <= 16 ? [label + " " + value] : [label, value];
+        }
+        function lcdColors(bg, fg) {
+            const lcd = document.getElementById("lcd");
+            lcd.style.backgroundColor = bg; lcd.style.color = fg;
+        }
+
+        function renderIdleOrAlarmLCD() {
+            const lcd = document.getElementById("lcd");
+            const a = lastAlarmState;
+            const poziom = "POZIOM DOST: P" + lastAccessLevel;
+            const opis = [...kv("STREFA:", a.strefa || a.zone), ...kv("LINIA:", a.line || "—"), ...kv("CZUJKA:", a.det)];
+            const kasowanie = ["ABY SKASOWAC", "ALARM WCISNIJ", "KASOWANIE (B)"];
+
+            if (a.code === 1) {                    // ALARM I STOPNIA (T1)
+                lcd.innerText = lcdLayout(["ALARM I STOPNIA", "", ...opis, "", "ABY POTWIERDZIC", "ALARM WCISNIJ", "POTWIERDZ (A)"], poziom);
+                lcdColors("#ffa502", "#111");
+            } else if (a.code === 2) {             // WERYFIKACJA (T2)
+                lcd.innerText = lcdLayout(["WERYFIKACJA", "ALARMU I STOPNIA", "", ...opis, "", ...kasowanie], poziom);
+                lcdColors("#ffa502", "#111");
+            } else if (a.code === 3) {             // ALARM II STOPNIA
+                lcd.innerText = lcdLayout(["ALARM II STOPNIA", "POZAR-EWAKUACJA", "", ...opis, "", ...kasowanie], poziom);
+                lcdColors("#ff4757", "#fff");
+            } else if (a.code === 0 && lastEg) {   // CZUWANIE: ta sama lista co na centrali
+                const w = lastEg.w || [];
+                const top = [lastEg.t || "", ""];
+                w.forEach((txt, i) => top.push((i === lastEg.c ? ">" : " ") + txt));
+                if (w.length === 0) top.push(lastEg.f || "");
+                lcd.innerText = lcdLayout(top, w.length ? (lastEg.f || "") : "");
+                lcdColors("var(--lcd-bg)", "var(--lcd-text)");
+            } else {
+                lcd.innerText = lcdLayout(["STAN SYSTEMU:", "[" + a.name + "]", "", "STREFA:", "[" + a.zone + "]"], poziom);
+                lcdColors("var(--lcd-bg)", "var(--lcd-text)");
+            }
+        }
+
+        function markEspOnline() {
+            clearTimeout(watchdogTimer);
+            document.getElementById("diag-esp-mqtt").innerText = "ONLINE (AKTYWNA)";
+            document.getElementById("diag-esp-mqtt").className = "diag-val val-good";
+            document.getElementById("diag-esp-wifi").innerText = "POŁĄCZONO";
+            document.getElementById("diag-esp-wifi").className = "diag-val val-good";
+            watchdogTimer = setTimeout(systemOfflineAlert, 90000);
+            AlarmStation.setEsp(true);
+        }
+
+        function onMessageArrived(message) {
+            try {
+                // 0. STATUS CENTRALI (zwykly tekst, nie JSON) - ustawiany przez LWT brokera
+                if (message.destinationName === topicStatus) {
+                    if (message.payloadString === "ONLINE") {
+                        markEspOnline();
+                    } else {
+                        clearTimeout(watchdogTimer);
+                        systemOfflineAlert();
+                    }
+                    return;
+                }
+
+                const data = JSON.parse(message.payloadString);
+
+                // Aktywnosc operatorow WWW - nie pochodzi z centrali, nie resetuje watchdoga
+                if (message.destinationName === topicActivity) {
+                    handleActivity(data);
+                    return;
+                }
+                
+                // Watchdog resetuja tylko SWIEZE pakiety. Wiadomosc "retained" to ostatni
+                // zapamietany stan z brokera - nie dowodzi, ze centrala zyje teraz.
+                if (!message.retained) markEspOnline();
+                
+                // --- LOGIKA KANAŁÓW ---
+                
+                // 1. ZDARZENIA POŻAROWE / KRYTYCZNE (QoS 1)
+                if (message.destinationName === topicAlarms) {
+                    lastAlarmState = { code: data.code, name: data.name, zone: data.zone, src: data.src,
+                                       strefa: data.strefa || "", line: data.line || 0, det: data.det || data.zone || "" };
+                    renderIdleOrAlarmLCD(); // Aktualizacja głównego ekranu LCD
+                    AlarmStation.setPanelState(data.code, data);
+                }
+                
+                // 2. NOWE WPISY DO PAMIĘCI (QoS 1)
+                else if (message.destinationName === topicLogs) {
+                    const topLog = globalLogs[0];
+                    if (!topLog || topLog.id !== data.id || topLog.ts !== data.ts) {
+                        globalLogs.unshift(data);
+                        renderLogs();
+                    }
+                    // Po formatowaniu pamieci centrala czysci D1 w tle - pobieramy swiezy stan bazy
+                    if (data.st === "FORMAT") setTimeout(fetchLogsFromCloud, 4000);
+                }
+                
+                // 3. TELEMETRIA I MENU (QoS 0)
+                else if (message.destinationName === topicTelemetry) {
+                    document.getElementById("diag-esp-ip").innerText = data.diag.ip || "---.---.---.---";
+                    document.getElementById("diag-fw").innerText = "v" + (data.diag.fw || "1.x") + " / v" + PANEL_WERSJA;
+                    document.getElementById("diag-rssi").innerText = (data.diag.wifi || "--") + " dBm";
+                    lastAccessLevel = data.lvl || 1;
+                    panelLoginActive = !!data.login;
+                    
+                    // Synchronizacja zegara
+                    const timeFull = data.ts; 
+                    document.getElementById("diag-last").innerText = timeFull; 
+                    if (timeFull !== "NO_TIME" && timeFull.includes(":")) {
+                        const timeParts = timeFull.split(':');
+                        localClock.setHours(parseInt(timeParts[0], 10));
+                        localClock.setMinutes(parseInt(timeParts[1], 10));
+                        if(timeParts.length > 2) localClock.setSeconds(parseInt(timeParts[2], 10));
+                        isClockSynced = true;
+                        updateClockUI();
+                    }
+
+                    // Obsługa timera (odliczanie T1/T2)
+                    AlarmStation.setTimer(data.timer);
+                    const timerDiv = document.getElementById("sys-timer");
+                    if (data.timer > 0) {
+                        let m = Math.floor(data.timer / 60);
+                        let s = data.timer % 60;
+                        const tName = AlarmStation.code() === 1 ? "T1 " : AlarmStation.code() === 2 ? "T2 " : "";
+                        timerDiv.innerText = tName + (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
+                        timerDiv.classList.add("active");
+                    } else {
+                        timerDiv.innerText = "--:--";
+                        timerDiv.classList.remove("active");
+                    }
+
+                    // Obsługa interfejsu LCD
+                    const lcd = document.getElementById("lcd");
+                    const m = data.menu || { cursor: 1, page: 0, sub: 0 };
+                    const page = m.page !== undefined ? m.page : 0;
+                    const cursor = m.cursor !== undefined ? m.cursor : 1;
+
+                    // Ekran statusu rysujemy tylko gdy: brak popupu (99), brak logowania i nie jestesmy w MENU (kod 7).
+                    // Popup ma pierwszenstwo - dzieki temu "ZALOGOWANO"/"WYLOGOWANO" widac takze w czuwaniu.
+                    clearTimeout(lcdPopupTimer);
+                    if (page === 20) lastEg = m;         // ekran glowny czuwania (lista z kursorem)
+                    // page 2 w alarmie = lista blokad otwarta klawiszem D (P2)
+                    if (page !== 99 && page !== 2 && !data.login && lastAlarmState.code !== 7) {
+                        renderIdleOrAlarmLCD();
+                        return; 
+                    }
+                    // Komunikat centrali trwa 1,5 s. Gdyby kolejna wiadomosc zginela,
+                    // wyswietlacz i tak wraca do ekranu stanu (nie "zastyga").
+                    if (page === 99 && lastAlarmState.code !== 7) lcdPopupTimer = setTimeout(renderIdleOrAlarmLCD, 3000);
+
+                    let lines = new Array(LCD_LINES).fill(pad16("")); 
+                    if (page === 99) { 
+                        lines[1] = pad16("--- SYSTEM ---");
+                        lines[3] = pad16(m.p1 || "");
+                        lines[4] = pad16(m.p2 || "");
+                        lcd.style.backgroundColor = "var(--warning)";
+                        lcd.style.color = "#111";
+                    }
+                    else if (data.login) {
+                        lines[1] = pad16("LOGOWANIE...");
+                        lines[4] = pad16("PODAJ HASLO:");
+                        lines[6] = pad16(data.buf || "");
+                        lines[LCD_LINES - 3] = pad16("ZATWIERDZ (#)");
+                        lines[LCD_LINES - 2] = pad16("COFNIJ (C)");
+                        lcd.style.backgroundColor = "var(--lcd-bg)";
+                        lcd.style.color = "var(--lcd-text)";
+                    } 
+                    else {
+                        if (page === 1) { 
+                            lines[0] = pad16("KONFIGURACJA");
+                            lines[2] = pad16((cursor === 1 ? ">" : " ") + "1. WEJSCIA/LINIE");
+                            lines[3] = pad16((cursor === 2 ? ">" : " ") + "2. CZAS T1");
+                            lines[4] = pad16((cursor === 3 ? ">" : " ") + "3. CZAS T2");
+                            lines[6] = pad16("#=EDYCJA C=COFNIJ");
+                        } 
+                        else if (page === 11) { 
+                            lines[0] = pad16("EDYCJA CZASU");
+                            lines[3] = pad16("WARTOSC: " + m.val + "s");
+                            lines[4] = pad16("ZMIANA STRZALK.");
+                            lines[6] = pad16("#=ZAPISZ C=ANULUJ");
+                        }
+                        else if (page === 2 || page === 12) {
+                            // Ekran listy z centrali (WEJSCIA / BLOKOWANIE): tytul, pozycje, kursor, podpowiedz
+                            const w = m.w || [];
+                            // "KONFIGURACJA * v12" nie miesci sie w 16 znakach -> "KONFIG. v12 *"
+                            const tyt = (m.t || "").replace(/^KONFIGURACJA( \*)? v(\d+)$/, (x, gw, nr) => "KONFIG. v" + nr + (gw ? " *" : ""));
+                            lines[0] = pad16(tyt);
+                            if ((m.t || "").indexOf("ZAPISAC KONF") === 0) {
+                                // Pytanie przy wyjsciu z KONFIGURACJI: co oznacza NIE
+                                ["NIE = BRAK", "ZAPISU I", "ODRZUCENIE", "WPROWADZONYCH", "ZMIAN"].forEach((t, i) => lines[6 + i] = pad16(t));
+                            }
+                            if (w.length === 0) lines[3] = pad16("BRAK POZYCJI");
+                            w.slice(0, LCD_LINES - 4).forEach((txt, i) => {
+                                const mark = i === m.c ? (m.ed ? "*" : ">") : " ";
+                                lines[2 + i] = pad16(mark + txt);
+                            });
+                            lines[LCD_LINES - 1] = pad16(m.f || "");
+                        } 
+                        else if (page === 3) { 
+                            lines[0] = pad16("TESTY SPRZETU");
+                            lines[2] = pad16((cursor === 1 ? ">" : " ") + "1. TEST DSO");
+                            lines[3] = pad16((cursor === 2 ? ">" : " ") + "2. TEST VENT");
+                            lines[6] = pad16("#=WYBIERZ C=WROC");
+                        } 
+                        else if (page === 30) { 
+                            lines[0] = pad16("AKTYWACJA TESTU");
+                            lines[2] = pad16((cursor === 1 ? ">" : " ") + "OFF");
+                            lines[3] = pad16((cursor === 2 ? ">" : " ") + "ON");
+                            lines[6] = pad16("#=PRZELAC C=WROC");
+                        }
+                        else if (page === 4) { 
+                            lines[0] = pad16("PAMIEC ZDARZEN");
+                            if (m.tot === 0) {
+                                lines[3] = pad16("BRAK WPISOW...");
+                                lines[6] = pad16("C = COFNIJ");
+                            } else {
+                                const idStr = m.id < 10 ? '0' + m.id : m.id;
+                                lines[2] = pad16(idStr + "." + m.st);
+                                lines[3] = pad16(m.zo || "");
+                                lines[4] = pad16(m.ts);
+                                lines[5] = pad16("WPIS: " + (m.cursor + 1) + "/" + m.tot);
+                                lines[6] = pad16("C=WROC 2=G 8=D");
+                            }
+                        }
+                        else if (page === 40) {  
+                            lines[0] = pad16("UWAGA!!!");
+                            lines[2] = pad16("CZY NA PEWNO");
+                            lines[3] = pad16("WYCZYSCIC LOGI?");
+                            lines[5] = pad16((cursor === 1 ? ">" : " ") + "NIE (ANULUJ)");
+                            lines[6] = pad16((cursor === 2 ? ">" : " ") + "TAK (FORMAT)");
+                        }
+                        else if (page === 5) { 
+                            lines[0] = pad16("ZEGAR SYSTEMOWY");
+                            lines[2] = pad16((cursor === 1 ? ">" : " ") + "1.NTP: " + (m.ntp ? "TAK" : "NIE"));
+                            const hh = m.h < 10 ? '0' + m.h : m.h;
+                            const mm = m.m < 10 ? '0' + m.m : m.m;
+                            lines[3] = pad16((cursor === 2 ? ">" : " ") + "2.CZAS: " + hh + ":" + mm);
+                            lines[5] = pad16("A=SYNC NTP");
+                            lines[6] = pad16("#=EDYCJA C=COFNIJ");
+                        }
+                        else if (page === 51) { 
+                            const hh = m.h < 10 ? '0' + m.h : m.h;
+                            const mm = m.m < 10 ? '0' + m.m : m.m;
+                            lines[0] = pad16("EDYCJA RECZNA");
+                            let tStr = "CZAS: ";
+                            if (m.p === 0) tStr += ">" + hh + ":" + mm;
+                            else tStr += hh + ":>" + mm;
+                            lines[3] = pad16(tStr);
+                            lines[6] = pad16("#=ZAPISZ C=WROC");
+                        }
+                        else if (page === 6) { 
+                            lines[0] = pad16("INFO SIEC");
+                            lines[2] = pad16("IP:" + data.diag.ip);
+                            lines[3] = pad16("RSSI:" + data.diag.wifi + " dBm");
+                            lines[4] = pad16("WIFI: OK");
+                            lines[5] = pad16("MQTT: OK");
+                            lines[7] = pad16("C=WROC");
+                        }
+                        else { 
+                            lines[0] = pad16("MENU SYSTEMOWE");
+                            lines[1] = pad16((cursor === 1 ? ">" : " ") + "1.KONFIGURACJA");
+                            lines[2] = pad16((cursor === 2 ? ">" : " ") + "2.BLOKOWANIE");
+                            lines[3] = pad16((cursor === 3 ? ">" : " ") + "3.TESTOWANIE");
+                            lines[4] = pad16((cursor === 4 ? ">" : " ") + "4.PAMIETNIK");
+                            lines[5] = pad16((cursor === 5 ? ">" : " ") + "5.RESET PAM.ZD.");
+                            lines[6] = pad16((cursor === 6 ? ">" : " ") + "6.ZEGAR");
+                            lines[7] = pad16((cursor === 7 ? ">" : " ") + "7.INFO (SIEC)");
+                        }
+                        lcd.style.backgroundColor = "var(--lcd-bg)";
+                        lcd.style.color = "var(--lcd-text)";
+                    }
+                    lcd.innerText = lines.join("\n");
+                }
+            } catch (e) { console.error("JSON Parse Error: ", e); }
+        }
+
+        function systemOfflineAlert() {
+            AlarmStation.setEsp(false);
+            document.getElementById("diag-esp-mqtt").innerText = "BRAK SYGNAŁU";
+            document.getElementById("diag-esp-mqtt").className = "diag-val val-bad";
+            document.getElementById("diag-esp-wifi").innerText = "PRAWDOP. UTRACONE";
+            document.getElementById("diag-esp-wifi").className = "diag-val val-warn";
+            
+            const lcd = document.getElementById("lcd");
+            lcd.style.backgroundColor = "#2f3640";
+            lcd.style.color = "#fff";
+            
+            let lines = new Array(10).fill(pad16(""));
+            lines[1] = pad16("!!! BŁĄD !!!");
+            lines[4] = pad16("UTRACONO");
+            lines[5] = pad16("POLACZENIE Z");
+            lines[6] = pad16("CENTRALA SAP");
+            lines[8] = pad16("SPRAWDZ");
+            lines[9] = pad16("ZASILANIE/WIFI");
+            lcd.innerText = lines.join("\n");
+        }
+
+        // =============================================================
+        //  ALARMOWANIE STANOWISKA OPERATORA
+        //  - nakladka pelnoekranowa + dzwiek zalezny od stanu
+        //  - "Wycisz stanowisko" wycisza TYLKO te przegladarke (centrala dalej alarmuje)
+        //  - przyjecie alarmu trafia do audytu razem z czasem reakcji
+        //  - powiadomienia systemowe, migajacy tytul, ikonka, blokada wygaszania ekranu
+        // =============================================================
+        const AlarmStation = (() => {
+            // Dzwieki generowane w przegladarce (bez plikow). Kazdy wzor jest renderowany
+            // raz do bufora i odtwarzany w petli przez watek audio - dziala takze, gdy
+            // karta jest w tle (zwykle timery JS sa wtedy spowalniane przez przegladarke).
+            const SR = 22050;
+            const PATTERNS = {
+                fire:         { length: 1.0, draw: t => { t(650, 0, 0.5, "sawtooth", 0.12, 1250); t(1250, 0.5, 0.5, "sawtooth", 0.12, 650); } },
+                verification: { length: 0.6, draw: t => t(988, 0, 0.25, "square", 0.09) },
+                prealarm:     { length: 1.0, draw: t => t(880, 0, 0.35, "square", 0.08) },
+                offline:      { length: 4.0, draw: t => { t(660, 0, 0.25, "triangle", 0.2); t(440, 0.3, 0.35, "triangle", 0.2); } },
+                fault:        { length: 5.0, draw: t => t(523, 0, 0.15, "triangle", 0.18) },
+                chirp:        { length: 0.4, draw: t => { t(880, 0, 0.12, "sine", 0.15); t(1320, 0.15, 0.15, "sine", 0.15); } },
+            };
+            // ZASADY (specyfikacja operatora):
+            //  - CZUWANIE: nic.
+            //  - ALARM I STOPNIA (T1): JEDYNE okno (pop-up): odliczanie T1 + "Potwierdź".
+            //    Dzwiek do chwili potwierdzenia. Ramka zolta, pulsujaca.
+            //  - WERYFIKACJA (T2): bez okna, bez dzwieku, ramka zolta STALA. Odliczanie T2 nad
+            //    wyswietlaczem. Kasowanie WYLACZNIE klawiatura panelu (jak na centrali fizycznej).
+            //  - ALARM II STOPNIA (pozar): bez okna, bez dzwieku, ramka czerwona pulsujaca.
+            //    Kasowanie WYLACZNIE klawiatura panelu.
+            //  - BRAK LACZNOSCI / AWARIA: bez okna - pasek u gory (nie zaslania panelu), dzwiek
+            //    mozna wyciszyc na tym stanowisku.
+            const CONDITIONS = {
+                fire:         { prio: 6, sound: null,       popup: false, bar: false, mute: false, pulse: true,  color: "#ff4757", icon: "🔥", title: "ALARM II STOPNIA — POŻAR" },
+                verification: { prio: 5, sound: null,       popup: false, bar: false, mute: false, pulse: false, color: "#f1c40f", icon: "🔎", title: "WERYFIKACJA (T2)" },
+                prealarm:     { prio: 4, sound: "prealarm", popup: true,  bar: false, mute: false, pulse: true,  color: "#f1c40f", icon: "⚠️", title: "ALARM I STOPNIA",
+                                hint: "Potwierdź alarm, aby rozpocząć weryfikację. Pozostały czas:" },
+                offline:      { prio: 2, sound: "offline",  popup: false, bar: true,  mute: true,  pulse: true,  color: "#a4b0be", icon: "📡", title: "BRAK ŁĄCZNOŚCI" },
+                fault:        { prio: 1, sound: "fault",    popup: false, bar: true,  mute: true,  pulse: true,  color: "#f1c40f", icon: "🛠️", title: "AWARIA" },
+            };
+            const BROKER_GRACE_MS = 10000;   // krotkie zerwania polaczenia (np. przeladowanie) nie alarmuja
+
+            let ctx = null, source = null, playing = null;
+            const buffers = {};
+            const st = { panelCode: 0, zone: "—", src: "—", line: 0, det: "", espOnline: null, brokerOnline: null, brokerLostAt: null, timer: 0 };
+            let active = null;          // { name, since, muted, pending }
+            let pendingTimer = null;    // potwierdzenie wyslane, czekamy na T2
+            let blinkTimer = null, wakeLock = null;
+            const baseTitle = document.title;
+            const $ = (id) => document.getElementById(id);
+
+            // ---------------- dzwiek ----------------
+            async function render(name) {
+                if (buffers[name]) return buffers[name];
+                const def = PATTERNS[name];
+                const oc = new OfflineAudioContext(1, Math.ceil(SR * def.length), SR);
+                def.draw((f, start, dur, type, gain, fEnd) => {
+                    const o = oc.createOscillator(), g = oc.createGain();
+                    o.type = type;
+                    o.frequency.setValueAtTime(f, start);
+                    if (fEnd) o.frequency.linearRampToValueAtTime(fEnd, start + dur);
+                    g.gain.setValueAtTime(0, start);
+                    g.gain.linearRampToValueAtTime(gain, start + 0.01);
+                    g.gain.setValueAtTime(gain, start + dur - 0.02);
+                    g.gain.linearRampToValueAtTime(0, start + dur);
+                    o.connect(g); g.connect(oc.destination);
+                    o.start(start); o.stop(start + dur);
+                });
+                buffers[name] = await oc.startRendering();
+                return buffers[name];
+            }
+            const isArmed = () => !!ctx && ctx.state === "running";
+            // Uzytkownik moze swiadomie wylaczyc dzwiek stanowiska (zapamietane w tej przegladarce)
+            let soundOff = false;
+            try { soundOff = localStorage.getItem("sapSoundOff") === "1"; } catch (e) {}
+            const canPlay = () => isArmed() && !soundOff;
+
+            let gen = 0;   // numer ostatniego zlecenia dzwieku - starsze, spoznione zlecenia sa porzucane
+            async function playLoop(name) {
+                if (playing === name && source) return;
+                const my = ++gen;
+                halt();
+                if (!name || !canPlay()) return;
+                const buf = await render(name);
+                if (my !== gen || !canPlay()) return;      // w miedzyczasie zlecono inny dzwiek
+                const s = ctx.createBufferSource();
+                s.buffer = buf; s.loop = true;
+                s.connect(ctx.destination); s.start();
+                source = s; playing = name;
+            }
+            async function playOnce(name) {
+                if (!canPlay()) return;
+                const s = ctx.createBufferSource();
+                s.buffer = await render(name);
+                s.connect(ctx.destination); s.start();
+            }
+            function halt() {
+                if (source) { try { source.stop(); } catch (e) {} }
+                source = null; playing = null;
+            }
+            function stopSound() { gen++; halt(); }
+
+            // Uzbrojenie dzwieku wymaga klikniecia (zasada przegladarek)
+            async function arm(withChirp = true) {
+                try {
+                    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    await ctx.resume();
+                } catch (e) { return; }
+                updateSoundButton();
+                refresh(true);                         // trwajacy alarm zaczyna grac NATYCHMIAST
+                if (withChirp && (!active || !CONDITIONS[active.name].sound)) playOnce("chirp");
+                requestWakeLock();
+                // Pytanie o powiadomienia NIE wstrzymuje dzwieku (uzytkownik moze odpowiedziec pozniej)
+                if ("Notification" in window && Notification.permission === "default") {
+                    Notification.requestPermission().catch(() => {});
+                }
+            }
+            function updateSoundButton() {
+                const b = $("sound-toggle");
+                if (soundOff) { b.className = "sound-btn muted"; b.textContent = "🔇 Dźwięk alarmów: WYŁĄCZONY"; b.title = "Kliknij, aby włączyć dźwięk alarmów na tym stanowisku"; }
+                else if (isArmed()) { b.className = "sound-btn on"; b.textContent = "🔊 Dźwięk alarmów: WŁĄCZONY"; b.title = "Kliknij, aby wyłączyć dźwięk alarmów na tym stanowisku"; }
+                else { b.className = "sound-btn off"; b.textContent = "🔇 Kliknij, aby włączyć dźwięk"; b.title = "Przeglądarka wymaga kliknięcia, zanim odtworzy dźwięk"; }
+            }
+            async function toggleSound() {
+                if (canPlay()) {                         // WLACZONY -> wylacz
+                    soundOff = true; stopSound();
+                } else {                                 // WYLACZONY / nieuzbrojony -> wlacz
+                    soundOff = false;
+                    await arm(true);
+                }
+                try { localStorage.setItem("sapSoundOff", soundOff ? "1" : "0"); } catch (e) {}
+                updateSoundButton();
+                if (!soundOff) refresh(true);
+            }
+            async function requestWakeLock() {
+                try {
+                    if ("wakeLock" in navigator && !wakeLock && document.visibilityState === "visible") {
+                        wakeLock = await navigator.wakeLock.request("screen");
+                        wakeLock.addEventListener("release", () => { wakeLock = null; });
+                    }
+                } catch (e) {}
+            }
+
+            // ---------------- wybor stanu ----------------
+            function currentCondition() {
+                const list = [];
+                if (st.panelCode === 3) list.push("fire");
+                if (st.panelCode === 2) list.push("verification");
+                if (st.panelCode === 1) list.push("prealarm");
+                const brokerDown = st.brokerOnline === false && st.brokerLostAt && Date.now() - st.brokerLostAt > BROKER_GRACE_MS;
+                if (st.espOnline === false || brokerDown) list.push("offline");
+                if (st.panelCode === 4) list.push("fault");
+                list.sort((a, b) => CONDITIONS[b].prio - CONDITIONS[a].prio);
+                return list[0] || null;
+            }
+
+            function refresh(forceSound = false) {
+                const name = currentCondition();
+                if (!name) {
+                    if (active) { showToast("Alarm na stanowisku zakończony."); }
+                    active = null;
+                    stopSound(); stopBlink();
+                    clearPending();
+                    $("alarm-overlay").hidden = true; $("alarm-banner").hidden = true; $("alarm-frame").hidden = true;
+                    return;
+                }
+                if (!active || active.name !== name) {
+                    // Nowy stan (lub eskalacja) -> dzwiek od nowa, wyciszenie anulowane
+                    clearPending();
+                    active = { name, since: Date.now(), muted: false, pending: false };
+                    onNewCondition(name);
+                }
+                render_ui();
+                const snd = CONDITIONS[name].sound;
+                if (active.muted || active.pending || !snd) stopSound();
+                else playLoop(snd);
+            }
+
+            function onNewCondition(name) {
+                const c = CONDITIONS[name];
+                startBlink(c);
+                if (navigator.vibrate) { try { navigator.vibrate([500, 200, 500, 200, 500]); } catch (e) {} }
+                const background = document.hidden || !document.hasFocus();
+                if (background && "Notification" in window && Notification.permission === "granted") {
+                    try {
+                        const n = new Notification("SAP: " + c.title, { body: detailText(name), tag: "sap-alarm", requireInteraction: true });
+                        n.onclick = () => { window.focus(); n.close(); };
+                    } catch (e) {}
+                }
+            }
+
+            function detailText(name) {
+                if (name === "fault") return "Sprawdź centralę na miejscu.";
+                if (name === "offline") {
+                    return st.espOnline === false ? "Centrala nie odpowiada — sprawdź zasilanie i Wi-Fi centrali."
+                                                  : "Panel WWW utracił połączenie z brokerem — sprawdź internet stanowiska.";
+                }
+                return "Strefa: " + st.zone + (st.line ? " · Linia: L" + st.line : "") + (st.det ? " · Czujka: " + st.det : "");
+            }
+
+            function render_ui() {
+                const c = CONDITIONS[active.name];
+                document.documentElement.style.setProperty("--alarm-color", c.color);
+
+                // 1) Okno - wylacznie ALARM I STOPNIA (T1)
+                const overlayOn = c.popup;
+                $("alarm-overlay").hidden = !overlayOn;
+                if (overlayOn) {
+                    $("alarm-icon").textContent = c.icon;
+                    $("alarm-title").textContent = c.title;
+                    $("alarm-hint").textContent = c.hint;
+                    $("alarm-zone").textContent = st.zone;
+                    $("alarm-line").textContent = st.line ? "L" + st.line : "—";
+                    $("alarm-det").textContent = st.det || "—";
+                    $("alarm-since").textContent = new Date(active.since).toLocaleTimeString("pl-PL");
+                    $("alarm-countdown").hidden = false;
+                    $("alarm-countdown").textContent = "T1 ⏱ " + fmtTime(st.timer);
+                    const btn = $("alarm-key-a");
+                    btn.disabled = active.pending;
+                    btn.textContent = active.pending ? "⏳ Wysyłanie potwierdzenia…" : "✔ Potwierdź alarm";
+                    $("alarm-pending").hidden = !active.pending;
+                }
+
+                // 2) Ramka wokol strony (pod oknem jest niewidoczna - okno ma wlasna pulsujaca ramke)
+                const frame = $("alarm-frame");
+                frame.hidden = overlayOn;
+                frame.classList.toggle("pulse", c.pulse && !active.muted);
+
+                // 3) Pasek u gory - tylko BRAK LACZNOSCI / AWARIA (nie zaslania panelu)
+                const banner = $("alarm-banner");
+                banner.hidden = !c.bar;
+                if (c.bar) {
+                    banner.classList.toggle("muted", active.muted);
+                    $("banner-text").textContent = c.icon + " " + c.title + " · " + detailText(active.name)
+                        + (active.muted ? " · stanowisko wyciszone" : "");
+                    $("banner-timer").hidden = true;
+                    $("banner-mute").hidden = !c.mute || active.muted;
+                }
+                updateSoundButton();
+            }
+            function fmtTime(sec) {
+                sec = Math.max(0, sec || 0);
+                return String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+            }
+
+            function startBlink(c) {
+                stopBlink();
+                const fav = (color) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='${color}'/></svg>`);
+                let on = false;
+                blinkTimer = setInterval(() => {
+                    on = !on;
+                    document.title = on ? c.icon + " " + c.title + " — SAP" : baseTitle;
+                    $("favicon").href = fav(on ? c.color : "#2f3640");
+                }, 800);
+            }
+            function stopBlink() {
+                clearInterval(blinkTimer); blinkTimer = null;
+                document.title = baseTitle;
+                $("favicon").href = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='#2ecc71'/></svg>");
+            }
+
+            // ---------------- akcje operatora ----------------
+            // Potwierdzenie = klawisz A do centrali (przez /api/key -> audyt). Dzwiek milknie od razu.
+            // Jesli centrala nie przejdzie w T2 w ciagu 6 s (np. zgubiona wiadomosc), przycisk
+            // wraca, a dzwiek gra dalej - alarm nie moze "zniknac" bez potwierdzenia centrali.
+            function confirmAlarm(e) {
+                if (!active || active.name !== "prealarm" || active.pending) return;
+                active.pending = true;
+                stopSound(); render_ui();
+                sendKey("A", e.currentTarget);
+                clearTimeout(pendingTimer);
+                pendingTimer = setTimeout(() => {
+                    if (active && active.name === "prealarm" && active.pending) {
+                        active.pending = false;
+                        showToast("Centrala nie potwierdziła przejścia w weryfikację — spróbuj ponownie.", true);
+                        refresh();
+                    }
+                }, 6000);
+            }
+            function clearPending() { clearTimeout(pendingTimer); pendingTimer = null; }
+
+            function mute() {
+                if (!active || active.muted) return;
+                active.muted = true;
+                stopSound();
+                const reactionSec = Math.max(0, Math.round((Date.now() - active.since) / 1000));
+                api("/api/ack", {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ condition: active.name, reactionSec, kind: "mute" })
+                }).catch(() => {});
+                render_ui();
+            }
+
+            $("sound-toggle").addEventListener("click", toggleSound);
+            $("banner-mute").addEventListener("click", mute);
+            $("alarm-key-a").addEventListener("click", confirmAlarm);
+            // Pierwsze klikniecie gdziekolwiek na stronie uzbraja dzwiek (bez dzwieku testowego)
+            document.addEventListener("pointerdown", (e) => {
+                if (!isArmed() && !soundOff && !e.target.closest("#sound-toggle")) arm(false);
+            }, { capture: true });
+            document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") requestWakeLock(); });
+            setInterval(() => { if (st.brokerOnline === false) refresh(); }, 2000);   // okres karencji brokera
+            updateSoundButton();
+
+            return {
+                setPanelState(code, info) {
+                    st.panelCode = code; st.zone = info.strefa || info.zone || "—"; st.src = info.src || "—";
+                    st.line = info.line || 0; st.det = info.det || info.zone || ""; refresh();
+                },
+                setTimer(sec) { st.timer = sec || 0; if (active) render_ui(); },
+                code: () => st.panelCode,
+                setEsp(online) { st.espOnline = online; refresh(); },
+                setBroker(online) {
+                    if (!online && st.brokerOnline !== false) st.brokerLostAt = Date.now();
+                    if (online) st.brokerLostAt = null;
+                    st.brokerOnline = online; refresh();
+                },
+                _state: () => ({ active, playing, armed: isArmed(), soundOff, st }),
+            };
+        })();
+
+        // Klawisz idzie przez serwer (/api/key): zapis w audycie -> centrala
+        async function sendKey(key, btn) {
+            btn.classList.add("sending");
+            try {
+                await api("/api/key", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ key, masked: panelLoginActive })
+                });
+            } catch (e) {
+                if (e.message !== "session") showToast("Nie wysłano klawisza " + key + ": " + e.message, true);
+            } finally {
+                btn.classList.remove("sending");
+            }
+        }
+
+        document.querySelectorAll(".key").forEach(btn => {
+            btn.addEventListener("click", () => sendKey(btn.dataset.key, btn));
+        });
+
+    </script>
+</body>
+</html>
