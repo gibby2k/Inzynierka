@@ -4,6 +4,7 @@
 #include "SystemState.h"
 #include "LiniaConfig.h"
 #include "SensorManager.h"
+#include "Testy.h"
 #include "SapLog.h"          // 08.12: Serial -> takze konsola WWW (MQTT) - zawsze ostatni #include
 
 extern SystemState currentState;
@@ -42,11 +43,13 @@ void buzzerNastepnyTryb() {
   tryb = (tryb + 1) % 3;
   Preferences p; p.begin("sap_buz", false); p.putUChar("tryb", tryb); p.end();
   Serial.printf("BuzzerManager: tryb brzeczyka -> %s\n", buzzerTrybNazwa());
-  if (tryb != BUZ_WYLACZONY) klikDo = millis() + 60;      // potwierdzenie dzwiekiem
+  if (tryb != BUZ_WYLACZONY) { klikDo = millis() + 80; ton(true); }   // potwierdzenie dzwiekiem
 }
 
 void buzzerKlik() {
-  if (tryb == BUZ_WSZYSTKO) klikDo = millis() + 25;
+  // v4.0.2: ton wlaczany OD RAZU - obsluga klawisza (rysowanie LCD po I2C) trwa dluzej niz sam klik,
+  // wiec czekanie na buzzerTick() w petli glownej konczylo klik, zanim zdazyl zagrac
+  if (tryb == BUZ_WSZYSTKO) { klikDo = millis() + 40; ton(true); }
 }
 
 void buzzerWycisz() {
@@ -75,6 +78,8 @@ void buzzerTick() {
   if (u > ostUsterki) usterkaDo = now + 600;
   ostUsterki = u;
 
+  // TEST SYGNALIZACJI (menu TESTOWANIE): krotki sygnal co sekunde - test brzeczyka niezaleznie od trybu
+  if (testSygnAktywny()) { ton((now % 1000) < 150); return; }
   if (tryb == BUZ_WYLACZONY) { ton(false); return; }
 
   bool wl = false;

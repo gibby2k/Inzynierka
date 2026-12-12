@@ -11,6 +11,7 @@
 //   - ALARM II STOPNIA: szybki sygnal; klawisz A na klawiaturze centrali wycisza (do kasowania)
 //   - nowa usterka linii: jeden dluzszy sygnal
 //   - kasowanie (B): cisza
+//   - TEST SYGNALIZ. (menu TESTOWANIE): krotki sygnal co sekunde, tez gdy brzeczyk wylaczony w menu
 //  Tryb (menu 8.BRZECZYK, pamietany w NVS): WSZYSTKO / TYLKO ZDARZENIA / WYLACZONY
 // =====================================================================
 
