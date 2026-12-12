@@ -38,6 +38,8 @@ class SapNetworkManager {
     volatile bool telemetryDirty = false;
     char lastAlarmBuf[200];               // ostatni stan alarmu - ponownie po kazdym polaczeniu
     char lastDsoBuf[256];                 // ostatni stan DSO - ponownie po kazdym polaczeniu
+    char wizBuf[1100];                    // v4.0: stan wizualizacji (retained) - wysylany przy zmianie
+    volatile bool wizDirty = false;
 
     volatile bool mqttUp = false;         // stan polaczenia widziany z petli glownej
     volatile unsigned long netHeartbeat = 0;   // znacznik zycia zadania sieciowego
@@ -61,6 +63,7 @@ class SapNetworkManager {
     void enqueue(const char* topic, const char* payload, bool retained);
 
   public:
+    void publishWiz();                    // v4.0: konfiguracja + stany linii i wyjsc (z petli glownej, przy zmianie)
     SapNetworkManager();
     void begin();                 // laczy Wi-Fi i uruchamia zadanie sieciowe
     void loop();                  // z petli glownej: obsluga prosb (wpisy, restart) - NIE blokuje

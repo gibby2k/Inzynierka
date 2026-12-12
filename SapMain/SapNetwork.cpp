@@ -6,6 +6,8 @@
 #include "SystemController.h"
 #include "AccessManager.h"
 #include "EventLogger.h"
+#include "SensorManager.h"
+#include "VentManager.h"
 #include <ArduinoOTA.h>      // 10.12: aktualizacja przez Wi-Fi (Arduino IDE -> port sieciowy)
 #include "SapLog.h"          // 08.12: Serial -> takze konsola WWW (MQTT) - zawsze ostatni #include
 
@@ -95,7 +97,7 @@ void SapNetworkManager::begin() {
 
   client.setServer(MQTT_SERVER, MQTT_PORT);
   client.setCallback(globalCallback);
-  client.setBufferSize(1024);
+  client.setBufferSize(1400);   // v4.0: wizualizacja (do ok. 1,1 KB)
   client.setSocketTimeout(5);         // [s]
 
   netHeartbeat = millis();
@@ -173,6 +175,14 @@ void SapNetworkManager::netTaskLoop() {
             client.publish(MQTT_TOPIC_KONSOLA, (const uint8_t*)kb, (unsigned int)n, false);
           }
         }
+        // v4.0: wizualizacja (retained) - tylko przy zmianie
+        if (wizDirty) {
+          char wb[sizeof(wizBuf)];
+          xSemaphoreTake(lock, portMAX_DELAY);
+          strcpy(wb, wizBuf); wizDirty = false;
+          xSemaphoreGive(lock);
+          client.publish(MQTT_TOPIC_WIZ, wb, true);
+        }
         // Telemetria - tylko najnowsza (starsze sa nieaktualne)
         if (telemetryDirty) {
           char buf[sizeof(telemetryBuf)];
@@ -220,6 +230,7 @@ void SapNetworkManager::reconnect() {
     char dsoBuf[sizeof(lastDsoBuf)];
     strcpy(dsoBuf, lastDsoBuf);
     if (telemetryBuf[0]) telemetryDirty = true;
+    if (wizBuf[0]) wizDirty = true;       // v4.0: wizualizacja ponownie po polaczeniu
     xSemaphoreGive(lock);
     if (buf[0]) client.publish(MQTT_TOPIC_ALARMS, buf, true);
     if (dsoBuf[0]) client.publish(MQTT_TOPIC_DSO_OUT, dsoBuf, true);
@@ -375,6 +386,36 @@ void SapNetworkManager::publishAlarm(SystemState state, String stateName, String
   strcpy(lastAlarmBuf, json);      // zapamietany do ponownej publikacji po polaczeniu
   xSemaphoreGive(lock);
   enqueue(MQTT_TOPIC_ALARMS, json, true);   // RETAINED: nowy klient WWW od razu zna stan
+}
+
+// ---------------------------------------------------------------------
+//  v4.0: WIZUALIZACJA - konfiguracja linii (z menu KONFIGURACJA) i wyjsc + stany na zywo.
+//  {"v":5,"st":0,"li":[{"l":1,"a":1,"t":"DOR-40","s":1,"nz":"BIURO","n":3,"al":0,"u":0,"b":0},...],
+//   "wy":[{"id":"W1","nz":"WENTYLATOR 1","on":0},{"id":"W2",...},{"id":"PK4","nz":"PRZEKAZNIK 4","on":0}]}
+//  u: 0 = sprawna, 1 = zwarcie, 2 = przerwa. Wysylane (retained) tylko przy zmianie.
+// ---------------------------------------------------------------------
+void SapNetworkManager::publishWiz() {
+  ensureQueues();
+  char j[sizeof(wizBuf)];
+  int n = snprintf(j, sizeof(j), "{\"v\":%u,\"st\":%d,\"li\":[", (unsigned)konfigWersja(), (int)currentState);
+  bool pierwsza = true;
+  for (int i = 0; i < MAX_WEJSC && n < (int)sizeof(j) - 160; i++) {
+    if (!wejscieAktywne(i)) continue;
+    int u = liniaZwarta(i) ? 1 : liniaPrzerwana(i) ? 2 : 0;
+    n += snprintf(j + n, sizeof(j) - n, "%s{\"l\":%d,\"a\":1,\"t\":\"%s\",\"s\":%d,\"nz\":\"%s\",\"n\":%d,\"al\":%d,\"u\":%d,\"b\":%d}",
+                  pierwsza ? "" : ",", liniaNr(i), wejscieAnalogowe(i) ? "DOR-40" : "ADR-20N", strefaNr(i), strefaNazwa(i).c_str(),
+                  wejscie(i).czujki, liniaWAlarmie(i) ? 1 : 0, u, liniaZablokowana(i) ? 1 : 0);
+    pierwsza = false;
+  }
+  extern bool wzAktywny();
+  snprintf(j + n, sizeof(j) - n,
+           "],\"wy\":[{\"id\":\"W1\",\"nz\":\"WENTYLATOR 1\",\"on\":%d},{\"id\":\"W2\",\"nz\":\"WENTYLATOR 2\",\"on\":%d},"
+           "{\"id\":\"PK4\",\"nz\":\"PRZEKAZNIK 4\",\"on\":%d}]}",
+           vent1Aktywny() ? 1 : 0, vent2Aktywny() ? 1 : 0, wzAktywny() ? 1 : 0);
+  xSemaphoreTake(lock, portMAX_DELAY);
+  bool zmiana = strcmp(j, wizBuf) != 0;
+  if (zmiana) { strcpy(wizBuf, j); wizDirty = true; }
+  xSemaphoreGive(lock);
 }
 
 void SapNetworkManager::publishLog(uint32_t id, String st, String zo, String ts) {

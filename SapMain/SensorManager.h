@@ -13,7 +13,8 @@ bool isLineBlocked();        // czy jakakolwiek linia jest zablokowana
 void  kasujZasilanieLinii();      // wywolywane przy kasowaniu alarmu (resetSensorLatches) i na starcie
 bool  kasowanieLiniiTrwa();       // odciecie zasilania + rozruch czujek (linie nie sa wtedy sprawdzane)
 float napiecieLiniiAnalog();      // [V] pierwsza uzywana linia analogowa (diagnostyka)
-float napiecieLiniiWejscia(int idx); // 10.12: [V] linia analogowa danego wejscia (0 = cyfrowe)
+float napiecieLiniiWejscia(int idx);
+bool  liniaWAlarmie(int idx);         // v4.0: pamiec alarmu linii (do skasowania) - wizualizacja // 10.12: [V] linia analogowa danego wejscia (0 = cyfrowe)
 bool  liniaZwarta(int idx);       // usterka ZWARCIE na wejsciu analogowym
 float napiecieSzyny();           // [V] szyna 12 V (PIN_ZASILANIE) albo nominalne 12,7 V
 bool  liniaPrzerwana(int idx);    // usterka PRZERWA / BRAK CZUJKI (EOL odciety)

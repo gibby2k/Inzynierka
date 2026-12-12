@@ -345,6 +345,8 @@ if (accessMgr.loop()) {
   lcdMgr.tickZegar();
   ledTick();                  // 10.12: listwa LED i WZ
   buzzerTick();               // v4.0: brzeczyk
+  { static unsigned long ostWiz = 0;   // v4.0: wizualizacja - sprawdzenie zmian co 0,5 s
+    if (millis() - ostWiz >= 500) { ostWiz = millis(); netMgr.publishWiz(); } }
   {                           // v4.0: podswietlenie LCD - alarm/awaria zawsze, nowa usterka budzi na 2 min
     static int ostUst = 0; int ust = 0;
     for (int i = 0; i < MAX_WEJSC; i++) if (wejscieAktywne(i) && (liniaZwarta(i) || liniaPrzerwana(i))) ust++;

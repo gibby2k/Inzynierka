@@ -103,6 +103,7 @@ float napiecieLiniiAnalog() {                   // pierwsza uzywana linia analog
   return 0;
 }
 float napiecieLiniiWejscia(int idx) { int k = kanalWejscia(idx); return k >= 0 ? kanaly[k].napiecieLinii : 0; }
+bool liniaWAlarmie(int idx) { return idx >= 0 && idx < MAX_WEJSC && zatrzask[idx]; }
 static bool liniaSprawdzana(int idx) { return analogowe(idx) && wejscieAktywne(idx) && !liniaZablokowana(idx); }
 bool liniaZwarta(int idx)    { return liniaSprawdzana(idx) && kanaly[kanalWejscia(idx)].usterka == UST_ZWARCIE; }
 bool liniaPrzerwana(int idx) { return liniaSprawdzana(idx) && kanaly[kanalWejscia(idx)].usterka == UST_PRZERWA; }

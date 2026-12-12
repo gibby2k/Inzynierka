@@ -1,15 +1,16 @@
 #ifndef SECRETS_H
-#define SECRETS_H
-
 // =====================================================================
 //  PLIK LOKALNY - NIE COMMITOWAC DO GITA (jest w .gitignore)
 //  Wzor dla innych: Secrets.example.h
 // =====================================================================
 
 // --- Wi-Fi ---
-#define WIFI_SSID "Orange_IoT_2710"
-#define WIFI_PASSWORD "pWFd3M39LGqKKaeTh4"
+//#define WIFI_SSID "Orange_IoT_2710"
+//#define WIFI_PASSWORD "pWFd3M39LGqKKaeTh4"
 #define OTA_HASLO "pajonk"
+
+#define WIFI_SSID "Orange_Swiatlowod_2710"
+#define WIFI_PASSWORD "yUTFjgs4PqpHxx5KhG"
 
 // --- Hot_Spot ---
 //#define WIFI_SSID "iPhone (Igor)"

@@ -8,6 +8,7 @@
 #define MQTT_TOPIC_DSO_IN   "sap/in/dso"     // polecenia z panelu /dso (tylko przekaznik WWW)
 #define MQTT_TOPIC_DSO_OUT  "sap/out/dso"    // stan odtwarzacza + wynik polecenia (retained)
 #define MQTT_TOPIC_KONSOLA  "sap/out/konsola" // 08.12: kopia komunikatow Serial (strona /konsola, serwis i admin)
+#define MQTT_TOPIC_WIZ      "sap/out/wiz"    // v4.0: konfiguracja linii/wyjsc + stany na zywo dla wizualizacji (retained)
 
 // --- Linia konwencjonalna z czujka Polon DOR-40 (v2.9) ---
 // Linia: +12 V -> 1 kOhm -> "+" wej. gniazda G-40 (wezel C); EOL 5,1 kOhm na zaciskach wyjsciowych gniazda.
