@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta name="color-scheme" content="light">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wizualizacja obiektu – SAP</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='12' rx='1' fill='none' stroke='%231e6fd9' stroke-width='1.5'/%3E%3Cpath d='M1 8h7v6M8 2v4' stroke='%231e6fd9' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='11.5' cy='10.5' r='1.8' fill='%23d63031'/%3E%3C/svg%3E">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        :root { --bg: #f2f4f8; --panel: #ffffff; --line: #dde2ea; --text: #1f2633; --muted: #5f6b7d;
+                --accent: #1e6fd9; --danger: #d63031; --warning: #d99a00; --success: #1e9e57; --field: #f7f9fc; --border: #c9d1dd; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; -webkit-text-size-adjust: 100%; }
+        .wrap { max-width: 1400px; margin: 0 auto; display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
+        .wrap > * { min-width: 0; }
+        .full { grid-column: 1 / -1; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(31, 38, 51, 0.06); }
+        h1 { font-size: 1.15rem; margin: 0; }
+        h2 { font-size: 0.85rem; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+        .muted { color: var(--muted); font-size: 0.85rem; }
+        .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 0.85rem; }
+        .grow { flex: 1; }
+        .btn { background: #fff; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; cursor: pointer; text-decoration: none; display: inline-block; font-family: inherit; }
+        .btn:hover:not(:disabled) { border-color: var(--accent); }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: bold; }
+        .btn.on { background: #fdf2d6; border-color: #e0b252; font-weight: bold; }
+        .btn.danger { color: var(--danger); border-color: rgba(214, 48, 49, 0.45); }
+        select { font-family: inherit; font-size: 0.85rem; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+        .role { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: bold; background: #e8ecf2; color: #3b4556; }
+        .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #aab3c0; margin-right: 5px; vertical-align: middle; }
+        .dot.ok { background: var(--success); } .dot.err { background: var(--danger); } .dot.wait { background: var(--warning); }
+
+        /* --- stan centrali --- */
+        .stan { font-weight: bold; padding: 4px 12px; border-radius: 8px; background: #e6f6ec; color: #17713f; }
+        .stan.al1 { background: #fff1e0; color: #a35a00; animation: migaj 1s infinite; }
+        .stan.al2 { background: #fdecec; color: #b02a2a; animation: migaj 0.6s infinite; }
+        @keyframes migaj { 50% { opacity: 0.55; } }
+
+        /* --- kondygnacje --- */
+        .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+        .tab { padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px 8px 0 0; background: var(--field); cursor: pointer; font-size: 0.9rem; position: relative; }
+        .tab.act { background: #fff; border-bottom-color: #fff; font-weight: bold; }
+        .tab .alarm-dot { display: none; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); margin-left: 6px; animation: migaj 0.6s infinite; }
+        .tab.alarm .alarm-dot { display: inline-block; }
+
+        /* --- rzut --- */
+        #planWrap { position: relative; width: 100%; background: #fafbfd; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; user-select: none; -webkit-user-select: none; }
+        #planImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+        #svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+        #svg.edycja { touch-action: none; cursor: crosshair; }
+        .brakPlanu { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.95rem; text-align: center; padding: 20px; pointer-events: none;
+                     background-image: linear-gradient(#e9edf3 1px, transparent 1px), linear-gradient(90deg, #e9edf3 1px, transparent 1px); background-size: 40px 40px; }
+
+        /* strefy */
+        .strefa { fill: rgba(30, 111, 217, 0.13); stroke: rgba(30, 111, 217, 0.65); stroke-width: 2; vector-effect: non-scaling-stroke; }
+        .strefa.usterka { stroke: var(--warning); stroke-dasharray: 8 5; }
+        .strefa.alarm { fill: rgba(214, 48, 49, 0.35); stroke: var(--danger); stroke-width: 3; animation: pulsStrefy 1s infinite; }
+        .strefa.zazn { stroke: #8e44ad; stroke-width: 3; }
+        @keyframes pulsStrefy { 50% { fill: rgba(214, 48, 49, 0.08); } }
+        .strefaOpis { font-size: 15px; font-weight: bold; fill: rgba(30, 60, 120, 0.8); paint-order: stroke; stroke: #fff; stroke-width: 4px; pointer-events: none; }
+        .strefaOpis.alarm { fill: #b02a2a; }
+        .uchwyt { fill: #fff; stroke: #8e44ad; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
+        .rysowana { fill: rgba(142, 68, 173, 0.15); stroke: #8e44ad; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+
+        /* elementy */
+        .el { cursor: default; }
+        #svg.edycja .el { cursor: grab; }
+        .el .tlo { fill: #fff; stroke: #2d3446; stroke-width: 2; }
+        .el .srodek { fill: #2d3446; }
+        .el .opis { font-size: 11px; font-weight: bold; fill: #2d3446; paint-order: stroke; stroke: #fff; stroke-width: 3px; text-anchor: middle; }
+        .el.alarm .tlo { fill: var(--danger); stroke: #8c1c1c; animation: pulsCzujki 0.7s infinite; }
+        .el.alarm .srodek { fill: #fff; }
+        .el.usterka .tlo { fill: #ffe9a8; stroke: var(--warning); }
+        .el.blokada .tlo { fill: #e3e6eb; stroke: #8a93a3; stroke-dasharray: 4 3; }
+        .el.blokada .srodek { fill: #8a93a3; }
+        .el.nieznany { opacity: 0.35; }
+        .el.zazn .tlo { stroke: #8e44ad; stroke-width: 3.5; }
+        @keyframes pulsCzujki { 50% { fill: #ff9f9f; } }
+        .went .lopatki { fill: #2d3446; transform-box: fill-box; transform-origin: center; }
+        .went.on .tlo { fill: #e3f0ff; stroke: var(--accent); }
+        .went.on .lopatki { fill: var(--accent); animation: obrot 0.8s linear infinite; }
+        @keyframes obrot { to { transform: rotate(360deg); } }
+        .pk.on .tlo { fill: #ffe0b2; stroke: #e67e22; }
+        .gl .fale { fill: none; stroke: #2d3446; stroke-width: 2; stroke-linecap: round; opacity: 0.25; }
+        .gl.on .tlo { fill: #e3f0ff; stroke: var(--accent); }
+        .gl.on .fale { stroke: var(--accent); opacity: 1; animation: fale 0.9s ease-in-out infinite; }
+        .gl.ewak .tlo { fill: var(--danger); stroke: #8c1c1c; }
+        .gl.ewak .fale { stroke: var(--danger); opacity: 1; animation: fale 0.6s ease-in-out infinite; }
+        .gl.ewak .glosnik { fill: #fff; }
+        .gl.usterka .tlo { fill: #ffe9a8; stroke: var(--warning); }
+        .gl .glosnik { fill: #2d3446; }
+        @keyframes fale { 50% { opacity: 0.2; } }
+        .csp .ekran { fill: #2d3446; }
+        .csp .klaw { fill: #8a93a3; }
+        .csp .dioda { fill: #8a93a3; }
+        .csp.ok .dioda { fill: var(--success); }
+        .csp.alarm .ekran, .csp.alarm .klaw { fill: #fff; }
+        .csp.alarm .dioda { fill: #fff; }
+        .csp.usterka .dioda { fill: var(--warning); }
+        .csp.offline { opacity: 0.45; }
+        .csp.offline .tlo { stroke-dasharray: 4 3; }
+
+        /* --- przybornik --- */
+        .narzedzia { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
+        .grupa { border-top: 1px solid var(--line); padding: 8px 0; }
+        .grupa:first-child { border-top: 0; }
+        .grupa .tyt { font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: #fff; border-radius: 16px; padding: 4px 10px 4px 6px; font-size: 0.8rem; font-weight: bold; cursor: grab; touch-action: none; }
+        .chip svg { width: 20px; height: 20px; }
+        .chip.uzyty { opacity: 0.4; cursor: default; }
+        .ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -50%); opacity: 0.85; }
+
+        /* --- panel stanu --- */
+        .linia { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
+        .linia:first-of-type { border-top: 0; }
+        .znacz { min-width: 74px; text-align: center; font-size: 0.72rem; font-weight: bold; padding: 2px 6px; border-radius: 6px; background: #e6f6ec; color: #17713f; }
+        .znacz.alarm { background: var(--danger); color: #fff; animation: migaj 0.7s infinite; }
+        .znacz.usterka { background: #ffe9a8; color: #7a5300; }
+        .znacz.blokada { background: #e3e6eb; color: #5f6b7d; }
+        .znacz.off { background: #eef1f5; color: #8a93a3; }
+        .znacz.on { background: #e3f0ff; color: var(--accent); }
+        .legenda { display: grid; grid-template-columns: 24px 1fr; gap: 6px 8px; align-items: center; font-size: 0.8rem; color: var(--muted); }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2633; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; z-index: 2000; }
+        .toast.err { background: #b02a2a; }
+        @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } body { padding: 8px; } }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="card full bar">
+        <h1>🗺 Wizualizacja obiektu</h1>
+        <span id="stanCentrali" class="stan">…</span>
+        <span id="polaczenie" class="muted"><span class="dot wait"></span>łączenie…</span>
+        <span class="grow"></span>
+        <span class="muted">Zalogowany: <b id="me">…</b> <span id="rola" class="role"></span></span>
+        <a class="btn" href="/">← Panel centrali</a>
+        <a class="btn" href="/dso">Panel DSO</a>
+        <a class="btn" id="linkKonta" href="/konta" hidden>👤 Konta</a>
+        <button class="btn" id="btnEdycja" type="button" hidden>✏️ Tryb edycji</button>
+    </div>
+
+    <div class="card">
+        <div class="bar" style="margin-bottom:0">
+            <div class="tabs" id="tabs"></div>
+            <span class="grow"></span>
+            <span class="muted" id="zmieniono"></span>
+        </div>
+        <div id="planWrap">
+            <img id="planImg" alt="" hidden>
+            <div class="brakPlanu" id="brakPlanu">Brak rzutu tej kondygnacji.<br>Serwis / administrator: „Tryb edycji” → „Wgraj rzut”.</div>
+            <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+                <g id="gStrefy"></g><g id="gRys"></g><g id="gEl"></g><g id="gUchwyty"></g>
+            </svg>
+        </div>
+
+        <div id="edytor" hidden>
+            <div class="narzedzia">
+                <label class="btn" for="plik">🖼 Wgraj rzut…</label>
+                <input type="file" id="plik" accept="image/png,image/jpeg,image/webp" hidden>
+                <button class="btn danger" id="btnUsunRzut" type="button">Usuń rzut</button>
+                <button class="btn" id="btnNazwa" type="button">Nazwa kondygnacji…</button>
+                <button class="btn" id="btnGlosniki" type="button">🔊 Głośniki DSO…</button>
+                <span class="grow"></span>
+                <button class="btn primary" id="btnZapisz" type="button" disabled>💾 Zapisz układ</button>
+            </div>
+            <div class="narzedzia">
+                <b style="font-size:.85rem">Strefa pożarowa:</b>
+                <select id="selStrefa"></select>
+                <button class="btn" id="btnRysuj" type="button">⬠ Rysuj strefę</button>
+                <button class="btn primary" id="btnZakoncz" type="button" hidden>Zakończ strefę</button>
+                <button class="btn" id="btnAnulujRys" type="button" hidden>Anuluj</button>
+                <button class="btn danger" id="btnUsunZazn" type="button" disabled>Usuń zaznaczone</button>
+                <span class="muted" id="podpowiedz"></span>
+            </div>
+            <h2 style="margin-top:14px">Przybornik — przeciągnij element na rzut</h2>
+            <div id="przybornik"></div>
+        </div>
+    </div>
+
+    <div>
+        <div class="card">
+            <h2>Linie dozorowe</h2>
+            <div id="listaLinii" class="muted">Czekam na dane z centrali…</div>
+        </div>
+        <div class="card" style="margin-top:16px">
+            <h2>Wyjścia sterujące</h2>
+            <div id="listaWyjsc" class="muted">…</div>
+        </div>
+        <div class="card" style="margin-top:16px">
+            <h2>Legenda</h2>
+            <div class="legenda" id="legenda"></div>
+        </div>
+    </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const SZER = 1000;                         // szerokosc ukladu SVG (wysokosc wg proporcji rzutu)
+const STANY = { 0: ["CZUWANIE", ""], 1: ["ALARM I STOPNIA", "al1"], 2: ["WERYFIKACJA (T2)", "al1"], 3: ["ALARM II STOPNIA – POŻAR", "al2"],
+                4: ["AWARIA", "al1"], 5: ["TEST DSO", ""], 6: ["ODDYMIANIE", ""], 7: ["MENU SYSTEMOWE", ""] };
+const WYJSCIA_DOMYSLNE = [{ id: "W1", nz: "WENTYLATOR 1", on: 0 }, { id: "W2", nz: "WENTYLATOR 2", on: 0 }, { id: "PK4", nz: "PRZEKAZNIK 4", on: 0 }];
+
+let cfg = null, client = null, polaczony = false, online = null;
+let konf = null;                           // ostatni stan z sap/out/wiz (konfiguracja + stany na zywo)
+let dso = null;                            // stan odtwarzacza DSO (sap/out/dso) - glosniki
+let glosniki = 2;                          // liczba glosnikow DSO w obiekcie (ustawienie wizualizacji)
+let pietra = [];                           // z /api/wiz
+let akt = 0;                               // indeks aktualnej kondygnacji
+let mozeEdytowac = false, edycja = false;
+const zmienione = new Set();               // kondygnacje z niezapisanym ukladem
+let zazn = null;                           // { typ: "el"|"strefa", i }
+let rys = null;                            // rysowana strefa: { s, pkt: [] }
+const plany = {};                          // id kondygnacji -> data URL rzutu
+
+// ---------------------------------------------------------------- pomocnicze
+function toast(t, err) { const el = $("toast"); el.textContent = t; el.className = "toast" + (err ? " err" : ""); el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 4000); }
+async function api(path, body) {
+    const r = await fetch(path, body === undefined ? { credentials: "same-origin" } :
+        { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.status === 401) { location.href = "/login"; throw new Error("sesja"); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+    return d;
+}
+const dwie = (n) => String(n).padStart(2, "0");
+const P = () => pietra[akt];
+function wys() { const p = P(); return p && p.w && p.h ? Math.round(SZER * p.h / p.w) : 650; }
+function el(tag, attrs, rodzic) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (rodzic) rodzic.appendChild(e); return e; }
+function punktSvg(ev) {                    // ekran -> uklad znormalizowany 0..1
+    const svg = $("svg"); const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const m = svg.getScreenCTM(); if (!m) return null;
+    const p = pt.matrixTransform(m.inverse());
+    return { x: Math.min(1, Math.max(0, p.x / SZER)), y: Math.min(1, Math.max(0, p.y / wys())), wewn: p.x >= 0 && p.y >= 0 && p.x <= SZER && p.y <= wys() };
+}
+function liniaKonf(l) { return konf && konf.li ? konf.li.find((x) => x.l === l) : null; }
+function wyjscieKonf(id) { return ((konf && konf.wy) || WYJSCIA_DOMYSLNE).find((x) => x.id === id); }
+function strefyKonf() {                    // unikalne strefy z konfiguracji centrali
+    const m = new Map();
+    for (const li of (konf && konf.li) || []) if (!m.has(li.s)) m.set(li.s, li.nz);
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+}
+function stanStrefy(s) {
+    const li = ((konf && konf.li) || []).filter((x) => x.s === s);
+    return { alarm: li.some((x) => x.al), usterka: li.some((x) => x.u), nazwa: li[0] ? li[0].nz : "" };
+}
+function stanElementu(id) {                // klasa CSS elementu wg stanu centrali
+    const m = /^L(\d)\.(\d+)$/.exec(id);
+    if (m) {
+        const li = liniaKonf(+m[1]);
+        if (!li || +m[2] > li.n) return "nieznany";
+        return li.al ? "alarm" : li.b ? "blokada" : li.u ? "usterka" : "";
+    }
+    if (id === "CSP") {                                       // centrala: stan ogolny
+        if (online === false) return "offline";
+        if (!konf) return "";
+        if (konf.st >= 1 && konf.st <= 3) return "alarm";
+        if (konf.st === 4 || (konf.li || []).some((x) => x.u)) return "usterka";
+        return "ok";
+    }
+    if (/^G\d+$/.test(id)) {                                  // glosnik DSO: stan odtwarzacza
+        if (+id.slice(1) > glosniki) return "nieznany";
+        if (!dso) return "";
+        if (dso.awaria) return "usterka";
+        return dso.gra ? (dso.prio >= 4 ? "ewak" : "on") : "";
+    }
+    const w = wyjscieKonf(id);
+    return w && w.on ? "on" : "";
+}
+function opisElementu(id) {
+    const m = /^L(\d)\.(\d+)$/.exec(id);
+    if (m) { const li = liniaKonf(+m[1]); return `Czujka ${m[2]} linii L${m[1]}` + (li ? ` (${li.t}, S${dwie(li.s)} ${li.nz})` : " – brak w konfiguracji"); }
+    if (/^G\d+$/.test(id)) return `Głośnik DSO ${id.slice(1)}`;
+    if (id === "CSP") return "Centrala sygnalizacji pożarowej (CSP) – " + (online === false ? "OFFLINE" : konf ? (STANY[konf.st] || ["?"])[0] : "brak danych");
+    const w = wyjscieKonf(id); return w ? w.nz : id;
+}
+
+// ---------------------------------------------------------------- symbole
+function symbol(id, rodzic, cx, cy) {
+    const g = el("g", { class: "el", transform: `translate(${cx} ${cy})` }, rodzic);
+    if (id.startsWith("L")) {                                             // czujka (okrag z punktem)
+        el("circle", { class: "tlo", r: 13 }, g); el("circle", { class: "srodek", r: 4.5 }, g);
+        const t = el("text", { class: "opis", y: 27 }, g); t.textContent = id;
+    } else if (id === "W1" || id === "W2") {                              // wentylator (wirnik)
+        g.classList.add("went");
+        el("circle", { class: "tlo", r: 16 }, g);
+        const lop = el("g", { class: "lopatki" }, g);
+        for (let k = 0; k < 3; k++) el("path", { d: "M0 0 C 4 -5, 4 -12, 0 -13 C -4 -12, -3 -5, 0 0 Z", transform: `rotate(${k * 120})` }, lop);
+        el("circle", { r: 2.5, fill: "#fff" }, lop);
+        const t = el("text", { class: "opis", y: 30 }, g); t.textContent = id;
+    } else if (/^G\d+$/.test(id)) {                                     // glosnik DSO (z falami dzwieku)
+        g.classList.add("gl");
+        el("circle", { class: "tlo", r: 16 }, g);
+        el("path", { class: "glosnik", d: "M-10 -4 H-5 L2 -10 V10 L-5 4 H-10 Z" }, g);
+        el("path", { class: "fale", d: "M5 -5 Q8 0 5 5" }, g); el("path", { class: "fale", d: "M8 -9 Q13 0 8 9" }, g);
+        const t = el("text", { class: "opis", y: 30 }, g); t.textContent = id;
+    } else if (id === "CSP") {                                          // centrala sygnalizacji pozarowej
+        g.classList.add("csp");
+        el("rect", { class: "tlo", x: -19, y: -15, width: 38, height: 30, rx: 3 }, g);
+        el("rect", { class: "ekran", x: -14, y: -10, width: 28, height: 9, rx: 1 }, g);
+        el("circle", { class: "dioda", cx: -10, cy: 6, r: 3 }, g);
+        for (let k = 0; k < 3; k++) el("rect", { class: "klaw", x: -3 + k * 6, y: 3, width: 4, height: 4, rx: 0.8 }, g);
+        const t = el("text", { class: "opis", y: 30 }, g); t.textContent = "CSP";
+    } else {                                                              // przekaznik / wyjscie sterujace
+        g.classList.add("pk");
+        el("rect", { class: "tlo", x: -16, y: -12, width: 32, height: 24, rx: 4 }, g);
+        const t1 = el("text", { class: "opis", y: 4, style: "stroke-width:0" }, g); t1.textContent = id;
+    }
+    const tt = el("title", {}, g); tt.textContent = opisElementu(id);
+    return g;
+}
+function ikonaChip(id) {
+    const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "-20 -20 40 40");
+    const g = symbol(id, s, 0, 0); g.querySelectorAll(".opis").forEach((t) => { if (!id.startsWith("PK")) t.remove(); });
+    return s;
+}
+
+// ---------------------------------------------------------------- rysowanie
+function rysujWszystko() { rysujZakladki(); rysujPlan(); rysujPrzybornik(); rysujStan(); }
+
+function rysujZakladki() {
+    const t = $("tabs"); t.innerHTML = "";
+    pietra.forEach((p, i) => {
+        const b = document.createElement("div");
+        const alarm = (p.strefy || []).some((z) => stanStrefy(z.s).alarm) || (p.elementy || []).some((e) => stanElementu(e.id) === "alarm");
+        b.className = "tab" + (i === akt ? " act" : "") + (alarm ? " alarm" : "");
+        b.innerHTML = `${p.nazwa}${zmienione.has(p.id) ? " *" : ""}<span class="alarm-dot"></span>`;
+        b.onclick = () => { if (rys) return; akt = i; zazn = null; zaladujPlan(); rysujWszystko(); };
+        t.appendChild(b);
+    });
+    const p = P();
+    $("zmieniono").textContent = p && p.zmieniono ? `zmiana: ${new Date(p.zmieniono).toLocaleString("pl-PL")} (${p.autor})` : "";
+}
+
+function rysujPlan() {
+    const p = P(); if (!p) return;
+    const H = wys();
+    const svg = $("svg"); svg.setAttribute("viewBox", `0 0 ${SZER} ${H}`); svg.setAttribute("preserveAspectRatio", "none");
+    svg.classList.toggle("edycja", edycja);
+    $("planWrap").style.aspectRatio = `${SZER} / ${H}`;
+    const img = $("planImg");
+    if (plany[p.id]) { img.src = plany[p.id]; img.hidden = false; $("brakPlanu").hidden = true; }
+    else { img.hidden = true; img.removeAttribute("src"); $("brakPlanu").hidden = false; }
+
+    // strefy
+    const gs = $("gStrefy"); gs.innerHTML = "";
+    (p.strefy || []).forEach((z, i) => {
+        const st = stanStrefy(z.s);
+        const pts = z.pkt.map((q) => `${q[0] * SZER},${q[1] * H}`).join(" ");
+        const pg = el("polygon", { points: pts, class: "strefa" + (st.alarm ? " alarm" : st.usterka ? " usterka" : "") + (zazn && zazn.typ === "strefa" && zazn.i === i ? " zazn" : "") }, gs);
+        pg.dataset.i = i;
+        const tt = el("title", {}, pg); tt.textContent = `Strefa ${dwie(z.s)} ${st.nazwa}`;
+        // opis w lewym gornym rogu strefy (nie zaslania czujek na srodku)
+        const lx = Math.min(...z.pkt.map((q) => q[0])) * SZER + 8, ly = Math.min(...z.pkt.map((q) => q[1])) * H + 20;
+        const t = el("text", { x: lx, y: ly, class: "strefaOpis" + (st.alarm ? " alarm" : "") }, gs);
+        t.textContent = `S${dwie(z.s)} ${st.nazwa}`;
+    });
+    // uchwyty zaznaczonej strefy
+    const gu = $("gUchwyty"); gu.innerHTML = "";
+    if (edycja && zazn && zazn.typ === "strefa" && p.strefy[zazn.i]) {
+        p.strefy[zazn.i].pkt.forEach((q, k) => { const c = el("circle", { class: "uchwyt", cx: q[0] * SZER, cy: q[1] * H, r: 7 }, gu); c.dataset.k = k; });
+    }
+    // rysowana strefa
+    const gr = $("gRys"); gr.innerHTML = "";
+    if (rys && rys.pkt.length) {
+        el(rys.pkt.length >= 3 ? "polygon" : "polyline", { class: "rysowana", points: rys.pkt.map((q) => `${q[0] * SZER},${q[1] * H}`).join(" ") }, gr);
+        rys.pkt.forEach((q, k) => el("circle", { class: "uchwyt", cx: q[0] * SZER, cy: q[1] * H, r: k === 0 ? 9 : 5 }, gr));
+    }
+    // elementy
+    const ge = $("gEl"); ge.innerHTML = "";
+    (p.elementy || []).forEach((e, i) => {
+        const g = symbol(e.id, ge, e.x * SZER, e.y * H);
+        const st = stanElementu(e.id); if (st) g.classList.add(st);
+        if (zazn && zazn.typ === "el" && zazn.i === i) g.classList.add("zazn");
+        g.dataset.i = i;
+    });
+    $("btnUsunZazn").disabled = !zazn;
+    $("btnZapisz").disabled = zmienione.size === 0;
+}
+
+function rozmieszczone() {                 // id -> nazwa kondygnacji
+    const m = {}; pietra.forEach((p) => (p.elementy || []).forEach((e) => (m[e.id] = p.nazwa))); return m;
+}
+
+function rysujPrzybornik() {
+    if (!edycja) return;
+    const box = $("przybornik"); box.innerHTML = "";
+    const uzyte = rozmieszczone();
+    const grupy = [];
+    grupy.push({ tyt: "Centrala (CSP) – miejsce zainstalowania centrali", ids: ["CSP"] });
+    for (const li of (konf && konf.li) || []) {
+        const ids = []; for (let k = 1; k <= li.n; k++) ids.push(`L${li.l}.${k}`);
+        grupy.push({ tyt: `L${li.l} · S${dwie(li.s)} ${li.nz} · ${li.t} × ${li.n}`, ids });
+    }
+    grupy.push({ tyt: "Wyjścia sterujące (PK1 = wentylator 1, PK3 = wentylator 2, PK4)", ids: ((konf && konf.wy) || WYJSCIA_DOMYSLNE).map((w) => w.id) });
+    const gl = []; for (let k = 1; k <= glosniki; k++) gl.push("G" + k);
+    grupy.push({ tyt: `Głośniki DSO × ${glosniki} (liczbę zmienisz przyciskiem „Głośniki DSO…”)`, ids: gl });
+    if (!konf) box.innerHTML = '<div class="muted">Czekam na konfigurację z centrali (temat sap/out/wiz). Gdy centrala jest offline, widać tylko wyjścia.</div>';
+    for (const gr of grupy) {
+        const d = document.createElement("div"); d.className = "grupa";
+        d.innerHTML = `<div class="tyt">${gr.tyt}</div>`;
+        const ch = document.createElement("div"); ch.className = "chips";
+        for (const id of gr.ids) {
+            const c = document.createElement("span"); c.className = "chip" + (uzyte[id] ? " uzyty" : "");
+            c.appendChild(ikonaChip(id)); c.append(id + (uzyte[id] ? ` (${uzyte[id]})` : ""));
+            c.title = uzyte[id] ? `Już na rzucie: ${uzyte[id]} – przeciągnij na rzucie, aby przesunąć` : opisElementu(id);
+            if (!uzyte[id]) c.addEventListener("pointerdown", (ev) => zacznijPrzeciaganieZPrzybornika(ev, id));
+            ch.appendChild(c);
+        }
+        d.appendChild(ch); box.appendChild(d);
+    }
+    // lista stref do rysowania
+    const sel = $("selStrefa"); const bylo = sel.value; sel.innerHTML = "";
+    const sk = strefyKonf();
+    for (const [s, nz] of sk) { const o = document.createElement("option"); o.value = s; o.textContent = `S${dwie(s)} ${nz}`; sel.appendChild(o); }
+    if (!sk.length) { const o = document.createElement("option"); o.value = ""; o.textContent = "(brak stref w konfiguracji)"; sel.appendChild(o); }
+    if ([...sel.options].some((o) => o.value === bylo)) sel.value = bylo;
+    $("btnRysuj").disabled = !sk.length || !!rys;
+}
+
+function rysujStan() {
+    const st = konf ? STANY[konf.st] || ["?", ""] : ["BRAK DANYCH", ""];
+    const s = $("stanCentrali"); s.textContent = online === false ? "CENTRALA OFFLINE" : st[0]; s.className = "stan " + (online === false ? "al1" : st[1]);
+    const ll = $("listaLinii");
+    if (!konf) { ll.innerHTML = '<span class="muted">Czekam na dane z centrali…</span>'; }
+    else if (!konf.li.length) { ll.innerHTML = '<span class="muted">Brak aktywnych linii w konfiguracji.</span>'; }
+    else ll.innerHTML = konf.li.map((li) => {
+        const k = li.al ? ["alarm", "ALARM"] : li.b ? ["blokada", "BLOKADA"] : li.u === 1 ? ["usterka", "ZWARCIE"] : li.u === 2 ? ["usterka", "PRZERWA"] : ["", "DOZÓR"];
+        return `<div class="linia"><span class="znacz ${k[0]}">${k[1]}</span><span><b>L${li.l}</b> · S${dwie(li.s)} ${li.nz}<br><span class="muted">${li.t} × ${li.n}</span></span></div>`;
+    }).join("");
+    const wy = (konf && konf.wy) || WYJSCIA_DOMYSLNE;
+    $("listaWyjsc").innerHTML = wy.map((w) => `<div class="linia"><span class="znacz ${w.on ? "on" : "off"}">${w.on ? "ZAŁĄCZONE" : "WYŁĄCZONE"}</span><span><b>${w.id}</b> · ${w.nz}</span></div>`).join("")
+        + `<div class="linia"><span class="znacz ${!dso ? "off" : dso.awaria ? "usterka" : dso.gra ? (dso.prio >= 4 ? "alarm" : "on") : "off"}">${!dso ? "BRAK DANYCH" : dso.awaria ? "USTERKA" : dso.gra ? "GRA" : "CISZA"}</span><span><b>DSO</b> · głośniki × ${glosniki}${dso && dso.gra ? `<br><span class="muted">plik ${String(dso.plik).padStart(4, "0")}</span>` : ""}</span></div>`;
+}
+
+function rysujLegende() {
+    const L = $("legenda"); L.innerHTML = "";
+    const wpis = (budowa, opis) => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "-20 -20 40 40"); s.style.width = "24px"; budowa(s); L.appendChild(s); const d = document.createElement("div"); d.textContent = opis; L.appendChild(d); };
+    wpis((s) => symbol("L1.1", s, 0, 0).querySelector(".opis").remove(), "czujka w dozorze");
+    wpis((s) => { const g = symbol("L1.1", s, 0, 0); g.classList.add("alarm"); g.querySelector(".opis").remove(); }, "czujka – alarm (miga)");
+    wpis((s) => { const g = symbol("L1.1", s, 0, 0); g.classList.add("usterka"); g.querySelector(".opis").remove(); }, "linia – zwarcie / przerwa");
+    wpis((s) => { const g = symbol("L1.1", s, 0, 0); g.classList.add("blokada"); g.querySelector(".opis").remove(); }, "linia zablokowana");
+    wpis((s) => { const g = symbol("W1", s, 0, 0); g.classList.add("on"); g.querySelector(".opis").remove(); }, "wentylator pracuje (obraca się)");
+    wpis((s) => { const g = symbol("G1", s, 0, 0); g.classList.add("on"); g.querySelector(".opis").remove(); }, "głośnik DSO – odtwarzanie");
+    wpis((s) => { const g = symbol("G1", s, 0, 0); g.classList.add("ewak"); g.querySelector(".opis").remove(); }, "głośnik DSO – komunikat alarmowy");
+    wpis((s) => { const g = symbol("CSP", s, 0, 0); g.classList.add("ok"); g.querySelector(".opis").remove(); }, "centrala CSP (dioda zielona = dozór, żółta = usterka; cały symbol czerwony = alarm)");
+    wpis((s) => el("rect", { x: -16, y: -12, width: 32, height: 24, fill: "rgba(214,48,49,.35)", stroke: "#d63031", "stroke-width": 2 }, s), "strefa w alarmie (pulsuje)");
+}
+
+// ---------------------------------------------------------------- edycja: przeciaganie
+function oznaczZmiane() { zmienione.add(P().id); $("btnZapisz").disabled = false; rysujZakladki(); }
+
+function zacznijPrzeciaganieZPrzybornika(ev, id) {
+    ev.preventDefault();
+    const ghost = document.createElement("div"); ghost.className = "ghost";
+    const ik = ikonaChip(id); ik.style.width = "40px"; ik.style.height = "40px"; ghost.appendChild(ik); document.body.appendChild(ghost);
+    const ruch = (e) => { ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px"; };
+    ruch(ev);
+    const koniec = (e) => {
+        window.removeEventListener("pointermove", ruch); window.removeEventListener("pointerup", koniec); window.removeEventListener("pointercancel", koniec);
+        ghost.remove();
+        const pt = punktSvg(e);
+        if (e.type === "pointerup" && pt && pt.wewn) {
+            P().elementy.push({ id, x: pt.x, y: pt.y }); zazn = { typ: "el", i: P().elementy.length - 1 };
+            oznaczZmiane(); rysujPlan(); rysujPrzybornik();
+        }
+    };
+    window.addEventListener("pointermove", ruch); window.addEventListener("pointerup", koniec); window.addEventListener("pointercancel", koniec);
+}
+
+$("svg").addEventListener("pointerdown", (ev) => {
+    if (!edycja) return;
+    const p = P();
+    // 1) rysowanie strefy: kolejne narozniki
+    if (rys) {
+        const pt = punktSvg(ev); if (!pt) return;
+        const H = wys();
+        if (rys.pkt.length >= 3) {                                 // klik przy pierwszym punkcie = zamkniecie
+            const [x0, y0] = rys.pkt[0];
+            if (Math.hypot((pt.x - x0) * SZER, (pt.y - y0) * H) < 14) { zakonczStrefe(); return; }
+        }
+        rys.pkt.push([pt.x, pt.y]); $("btnZakoncz").disabled = rys.pkt.length < 3; rysujPlan(); return;
+    }
+    const cel = ev.target;
+    // 2) uchwyt naroznika zaznaczonej strefy
+    if (cel.classList.contains("uchwyt") && cel.dataset.k !== undefined && zazn && zazn.typ === "strefa") {
+        przeciagaj(ev, (pt) => { p.strefy[zazn.i].pkt[+cel.dataset.k] = [pt.x, pt.y]; });
+        return;
+    }
+    // 3) element
+    const g = cel.closest(".el");
+    if (g && g.dataset.i !== undefined) {
+        const i = +g.dataset.i; zazn = { typ: "el", i }; rysujPlan();
+        przeciagaj(ev, (pt) => { p.elementy[i].x = pt.x; p.elementy[i].y = pt.y; });
+        return;
+    }
+    // 4) strefa (zaznaczenie)
+    if (cel.classList.contains("strefa")) { zazn = { typ: "strefa", i: +cel.dataset.i }; rysujPlan(); return; }
+    zazn = null; rysujPlan();
+});
+
+function przeciagaj(ev, ustaw) {
+    ev.preventDefault();
+    let ruszono = false;
+    const ruch = (e) => { const pt = punktSvg(e); if (!pt) return; ustaw(pt); ruszono = true; rysujPlan(); };
+    const koniec = () => {
+        window.removeEventListener("pointermove", ruch); window.removeEventListener("pointerup", koniec); window.removeEventListener("pointercancel", koniec);
+        if (ruszono) oznaczZmiane();
+    };
+    window.addEventListener("pointermove", ruch); window.addEventListener("pointerup", koniec); window.addEventListener("pointercancel", koniec);
+}
+
+// ---------------------------------------------------------------- edycja: strefy
+$("btnRysuj").onclick = () => {
+    const s = +$("selStrefa").value; if (!s) return;
+    rys = { s, pkt: [] }; zazn = null;
+    $("btnRysuj").disabled = true; $("btnZakoncz").hidden = false; $("btnZakoncz").disabled = true; $("btnAnulujRys").hidden = false;
+    $("podpowiedz").textContent = "Klikaj kolejne narożniki strefy; zakończ przyciskiem albo klikając pierwszy punkt.";
+    rysujPlan();
+};
+function zakonczStrefe() {
+    if (!rys || rys.pkt.length < 3) return;
+    P().strefy.push({ s: rys.s, pkt: rys.pkt }); zazn = { typ: "strefa", i: P().strefy.length - 1 };
+    rys = null; koniecRysowania(); oznaczZmiane(); rysujPlan();
+}
+function koniecRysowania() {
+    rys = null; $("btnZakoncz").hidden = true; $("btnAnulujRys").hidden = true;
+    $("podpowiedz").textContent = "Zaznaczoną strefę można zmieniać, przeciągając jej narożniki.";
+    rysujPrzybornik(); rysujPlan();
+}
+$("btnZakoncz").onclick = zakonczStrefe;
+$("btnAnulujRys").onclick = koniecRysowania;
+$("btnUsunZazn").onclick = () => {
+    if (!zazn) return;
+    if (zazn.typ === "el") P().elementy.splice(zazn.i, 1); else P().strefy.splice(zazn.i, 1);
+    zazn = null; oznaczZmiane(); rysujPlan(); rysujPrzybornik();
+};
+document.addEventListener("keydown", (e) => {
+    if (!edycja) return;
+    if (e.key === "Escape" && rys) koniecRysowania();
+    if ((e.key === "Delete" || e.key === "Backspace") && zazn && !rys && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("btnUsunZazn").click(); }
+});
+
+// ---------------------------------------------------------------- edycja: zapis, rzut, nazwa
+$("btnZapisz").onclick = async () => {
+    $("btnZapisz").disabled = true;
+    try {
+        for (const p of pietra) {
+            if (!zmienione.has(p.id)) continue;
+            const r = await api("/api/wiz/uklad", { pietro: p.id, elementy: p.elementy, strefy: p.strefy });
+            p.zmieniono = r.zmieniono; p.autor = cfg.user.email; zmienione.delete(p.id);
+        }
+        toast("Układ zapisany"); rysujZakladki();
+    } catch (e) { toast("Błąd zapisu: " + e.message, true); $("btnZapisz").disabled = false; }
+};
+
+$("plik").onchange = async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+    try {
+        const obraz = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("nie można odczytać obrazu")); i.src = URL.createObjectURL(f); });
+        // pomniejszenie w przegladarce: najdluzszy bok maks. 2000 px, JPEG - baza D1 przyjmuje do ok. 1,5 MB
+        let skala = Math.min(1, 2000 / Math.max(obraz.width, obraz.height)), dane, w, h;
+        for (let proba = 0; proba < 6; proba++) {
+            w = Math.round(obraz.width * skala); h = Math.round(obraz.height * skala);
+            const c = document.createElement("canvas"); c.width = w; c.height = h;
+            const cx = c.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(obraz, 0, 0, w, h);
+            dane = c.toDataURL("image/jpeg", 0.85 - proba * 0.08);
+            if (dane.length < 1300000) break;
+            skala *= 0.8;
+        }
+        if (dane.length >= 1500000) throw new Error("rzut nadal za duży po pomniejszeniu");
+        const istn = (P().elementy.length + P().strefy.length) > 0;
+        if (istn && !confirm("Nowy rzut zastąpi obecny. Elementy i strefy zostaną w tych samych miejscach (w % rzutu) – w razie potrzeby przesuń je. Kontynuować?")) return;
+        await api("/api/wiz/plan", { pietro: P().id, plan: dane, w, h });
+        plany[P().id] = dane; P().w = w; P().h = h; P().maPlan = true;
+        toast(`Rzut wgrany (${w}×${h}, ${Math.round(dane.length / 1024)} kB)`); rysujPlan();
+    } catch (e) { toast("Błąd: " + e.message, true); }
+};
+$("btnUsunRzut").onclick = async () => {
+    if (!P().maPlan || !confirm(`Usunąć rzut kondygnacji „${P().nazwa}”? Elementy i strefy zostaną.`)) return;
+    try { await api("/api/wiz/plan", { pietro: P().id, plan: null }); delete plany[P().id]; P().maPlan = false; P().w = P().h = 0; rysujPlan(); toast("Rzut usunięty"); }
+    catch (e) { toast("Błąd: " + e.message, true); }
+};
+$("btnNazwa").onclick = async () => {
+    const n = prompt("Nazwa kondygnacji:", P().nazwa); if (!n || !n.trim()) return;
+    try { await api("/api/wiz/nazwa", { pietro: P().id, nazwa: n.trim() }); P().nazwa = n.trim().slice(0, 30); rysujWszystko(); }
+    catch (e) { toast("Błąd: " + e.message, true); }
+};
+$("btnGlosniki").onclick = async () => {
+    const t = prompt("Ile głośników DSO jest w obiekcie? (0–32)", glosniki); if (t === null) return;
+    const n = Number(t);
+    if (!Number.isInteger(n) || n < 0 || n > 32) { toast("Podaj liczbę 0–32", true); return; }
+    const naRzucie = pietra.some((p) => p.elementy.some((e) => /^G\d+$/.test(e.id) && +e.id.slice(1) > n));
+    if (naRzucie && !confirm(`Na rzucie są głośniki o numerach większych niż ${n}. Zostaną usunięte z rzutu (zapisz potem układ). Kontynuować?`)) return;
+    try {
+        await api("/api/wiz/glosniki", { n }); glosniki = n;
+        for (const p of pietra) { const przed = p.elementy.length; p.elementy = p.elementy.filter((e) => !/^G\d+$/.test(e.id) || +e.id.slice(1) <= n); if (p.elementy.length !== przed) zmienione.add(p.id); }
+        zazn = null; rysujWszystko(); toast(`Głośniki DSO: ${n}`);
+    } catch (e) { toast("Błąd: " + e.message, true); }
+};
+$("btnEdycja").onclick = () => {
+    if (edycja && zmienione.size && !confirm("Są niezapisane zmiany układu. Wyjść z trybu edycji bez zapisu?")) return;
+    if (edycja && zmienione.size) { location.reload(); return; }
+    edycja = !edycja; rys = null; zazn = null;
+    $("btnEdycja").classList.toggle("on", edycja); $("btnEdycja").textContent = edycja ? "✔ Zakończ edycję" : "✏️ Tryb edycji";
+    $("edytor").hidden = !edycja; koniecRysowania(); rysujWszystko();
+};
+window.addEventListener("beforeunload", (e) => { if (zmienione.size) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---------------------------------------------------------------- dane
+async function zaladujPlan() {
+    const p = P(); if (!p || !p.maPlan || plany[p.id]) { rysujPlan(); return; }
+    try { const r = await api("/api/wiz/plan?p=" + p.id); if (r.plan) plany[p.id] = r.plan; } catch (e) { toast("Nie udało się pobrać rzutu: " + e.message, true); }
+    rysujPlan();
+}
+
+function polacz() {
+    client.connect({
+        useSSL: true, userName: cfg.mqtt.username, password: cfg.mqtt.password, timeout: 10,
+        onSuccess: () => { polaczony = true; stanPolaczenia(); client.subscribe(cfg.topics.wiz); client.subscribe(cfg.topics.status); if (cfg.topics.dso) client.subscribe(cfg.topics.dso); },
+        onFailure: () => { polaczony = false; stanPolaczenia(); setTimeout(polacz, 5000); },
+    });
+}
+function stanPolaczenia() {
+    $("polaczenie").innerHTML = !polaczony ? '<span class="dot wait"></span>łączenie z brokerem…'
+        : online === false ? '<span class="dot err"></span>centrala offline' : '<span class="dot ok"></span>na żywo';
+    rysujStan();
+}
+function onMsg(m) {
+    if (m.destinationName === cfg.topics.status) { online = m.payloadString === "ONLINE"; stanPolaczenia(); rysujZakladki(); return; }
+    if (m.destinationName === cfg.topics.dso) {
+        try { dso = JSON.parse(m.payloadString); } catch (e) { return; }
+        rysujPlan(); rysujStan(); return;
+    }
+    if (m.destinationName !== cfg.topics.wiz) return;
+    try { konf = JSON.parse(m.payloadString); } catch (e) { return; }
+    if (!konf.wy) konf.wy = WYJSCIA_DOMYSLNE;
+    try { localStorage.setItem("sapWizKonf", m.payloadString); } catch (e) {}
+    rysujZakladki(); rysujPlan(); rysujStan(); if (edycja && !rys) rysujPrzybornik();
+}
+
+async function init() {
+    try {
+        cfg = await api("/api/config?strona=wizualizacja");
+        $("me").textContent = cfg.user.email; $("rola").textContent = cfg.user.roleName; $("rola").className = "role " + cfg.user.role; $("linkKonta").hidden = cfg.user.role !== "admin";
+        const w = await api("/api/wiz");
+        pietra = w.pietra; mozeEdytowac = w.edycja; if (Number.isInteger(w.glosniki)) glosniki = w.glosniki;
+        $("btnEdycja").hidden = !mozeEdytowac;
+        try { const c = localStorage.getItem("sapWizKonf"); if (c) konf = JSON.parse(c); } catch (e) {}   // do czasu odpowiedzi brokera
+        rysujLegende(); rysujWszystko(); zaladujPlan();
+        if (!cfg.topics.wiz) { toast("Worker nie zna tematu wizualizacji – wdróż nowy _worker.js", true); return; }
+        client = new Paho.MQTT.Client(cfg.mqtt.host, Number(cfg.mqtt.port), cfg.mqtt.path, "sap-wiz-" + Math.random().toString(16).slice(2, 10));
+        client.onMessageArrived = onMsg;
+        client.onConnectionLost = () => { polaczony = false; stanPolaczenia(); setTimeout(polacz, 3000); };
+        polacz();
+    } catch (e) { if (e.message !== "sesja") toast("Błąd uruchomienia: " + e.message, true); }
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

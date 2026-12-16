@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logowanie – Wizualizacja Centrali SAP</title>
+    <style>
+        :root { --bg-color: #12121a; --panel-bg: #1e1e2b; --text-main: #f5f6fa; --accent: #3498db; --danger: #e74c3c; --lcd-bg: #87c540; --lcd-text: #0f1c05; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg-color); color: var(--text-main); margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .card { background: var(--panel-bg); border: 1px solid #2c2c3e; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.5); padding: 28px; width: 100%; max-width: 380px; }
+        .lcd { background: var(--lcd-bg); color: var(--lcd-text); font-family: 'Courier New', Courier, monospace; font-weight: 900; letter-spacing: 2px; padding: 12px 16px; border-radius: 4px; border: 4px solid #0a0a0a; margin-bottom: 22px; text-align: center; line-height: 1.3; }
+        h1 { font-size: 1.15rem; margin: 0 0 18px; border-bottom: 2px solid #3d3d4a; padding-bottom: 10px; }
+        label { display: block; font-size: 0.85rem; color: #a4b0be; margin: 14px 0 6px; }
+        input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #3d3d4a; background: #15151e; color: var(--text-main); font-size: 1rem; }
+        input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+        button { width: 100%; margin-top: 22px; padding: 13px; border: none; border-radius: 8px; background: var(--accent); color: #fff; font-size: 1rem; font-weight: bold; cursor: pointer; }
+        button:disabled { opacity: 0.6; cursor: wait; }
+        .error { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: rgba(231, 76, 60, 0.15); border: 1px solid rgba(231, 76, 60, 0.5); color: #ff8a80; font-size: 0.9rem; }
+        .error[hidden] { display: none; }
+        .note { margin-top: 18px; font-size: 0.78rem; color: #a4b0be; line-height: 1.4; }
+    </style>
+</head>
+<body>
+    <form class="card" id="login-form">
+        <div class="lcd">CENTRALA SAP<br>PODAJ DANE</div>
+        <h1>Logowanie do panelu</h1>
+
+        <label for="login">Login</label>
+        <input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+
+        <label for="password">Hasło</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+        <button type="submit" id="submit">Zaloguj</button>
+        <div id="error" class="error" hidden></div>
+
+        <p class="note">Sesja jest ważna 24 godziny. Każde logowanie i każda akcja w panelu są zapisywane w dzienniku audytu (użytkownik, adres IP, czas).</p>
+    </form>
+
+    <script>
+        const form = document.getElementById("login-form");
+        const errorBox = document.getElementById("error");
+        const submit = document.getElementById("submit");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            errorBox.hidden = true;
+            submit.disabled = true;
+            submit.textContent = "Logowanie...";
+            try {
+                const res = await fetch("/api/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    body: JSON.stringify({
+                        login: document.getElementById("login").value,
+                        password: document.getElementById("password").value
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) { location.href = "/"; return; }
+                errorBox.textContent = data.error || ("Błąd logowania (HTTP " + res.status + ")");
+            } catch (err) {
+                errorBox.textContent = "Brak połączenia z serwerem.";
+            }
+            errorBox.hidden = false;
+            document.getElementById("password").value = "";
+            submit.disabled = false;
+            submit.textContent = "Zaloguj";
+        });
+    </script>
+</body>
+</html>

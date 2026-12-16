@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Konta i role – Panel SAP</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='5' r='3' fill='%239b59b6'/%3E%3Cpath d='M2 15c0-4 3-6 6-6s6 2 6 6z' fill='%239b59b6'/%3E%3C/svg%3E">
+    <style>
+        :root { --bg: #12121a; --panel: #1e1e2b; --line: #2c2c3e; --text: #f5f6fa; --muted: #a4b0be; --accent: #3498db; --danger: #e74c3c; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+        .wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 20px; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+        .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+        .bar .grow { flex: 1; }
+        h1 { font-size: 1.15rem; margin: 0; }
+        h2 { font-size: 0.95rem; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+        .muted { color: var(--muted); font-size: 0.85rem; }
+        .btn { background: #15151e; color: var(--text); border: 1px solid #3d3d4a; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; cursor: pointer; text-decoration: none; display: inline-block; }
+        .btn:hover { border-color: var(--accent); }
+        .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: bold; }
+        .btn.danger { color: #ff8a80; border-color: rgba(231, 76, 60, 0.5); }
+        input, select { background: #15151e; color: var(--text); border: 1px solid #3d3d4a; border-radius: 8px; padding: 7px 10px; font-size: 0.9rem; font-family: inherit; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+        th { color: var(--muted); font-weight: normal; font-size: 0.78rem; }
+        tr.off td { opacity: 0.5; }
+        .tbl-wrap { overflow-x: auto; }
+        .form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+        .roles { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 0.85rem; }
+        .roles b { color: #dfe6e9; }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2d3446; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; }
+        .toast.error { background: #5c1f1a; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="card bar">
+        <h1>👤 Konta i role</h1>
+        <span class="grow"></span>
+        <span class="muted">Zalogowany: <b id="me">…</b></span>
+        <a class="btn" href="/">← Panel centrali</a>
+        <a class="btn" href="/dso">Panel DSO</a>
+    </div>
+
+    <div class="card">
+        <h2>Role</h2>
+        <div class="roles">
+            <b>operator</b><span>obsługa panelu centrali (klawiatura WWW) i komunikaty DSO na żądanie, STOP komunikatów ręcznych</span>
+            <b>serwis</b><span>wszystko poza kontami: także ustawienia DSO (głośność, język, głos), odsłuch testowy, katalog nagrań</span>
+            <b>administrator</b><span>wszystko + zakładanie kont, hasła, role, blokowanie kont</span>
+        </div>
+        <p class="muted">Zmiana roli działa od razu (bez ponownego logowania). Zablokowanie konta wylogowuje je natychmiast. Zmiana hasła wylogowuje inne urządzenia tego konta. Zawsze musi zostać co najmniej jeden aktywny administrator.</p>
+    </div>
+
+    <div class="card">
+        <h2>Konta</h2>
+        <div class="tbl-wrap">
+            <table>
+                <thead><tr><th>Login</th><th>Rola</th><th>Stan</th><th>Ostatnie logowanie</th><th>Hasło</th><th></th></tr></thead>
+                <tbody id="lista"><tr><td colspan="6" class="muted">Ładowanie…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Nowe konto</h2>
+        <div class="form">
+            <input id="n-login" placeholder="login (a-z, 0-9, . _ -)" autocomplete="off" spellcheck="false">
+            <input id="n-haslo" type="password" placeholder="hasło (min. 8 znaków)" autocomplete="new-password">
+            <select id="n-rola"><option value="operator">operator</option><option value="serwis">serwis</option><option value="admin">administrator</option></select>
+            <button class="btn primary" id="n-dodaj" type="button">Załóż konto</button>
+        </div>
+        <p class="muted">Hasło jest zamieniane na skrót (PBKDF2) po stronie serwera — nigdzie nie jest przechowywane jawnie. Przekaż je użytkownikowi osobnym kanałem.</p>
+    </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script>
+    const ROLE_NAZWY = { operator: "operator", serwis: "serwis", admin: "administrator" };
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    let me = null;
+    function toast(t, err = false) { const el = $("toast"); el.textContent = t; el.className = "toast" + (err ? " error" : ""); el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (el.hidden = true), 4000); }
+    async function api(path, opt = {}) {
+        const res = await fetch(path, { credentials: "same-origin", ...opt });
+        if (res.status === 401) { location.href = "/login"; throw new Error("session"); }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ? data.error + (data.detail ? " (" + data.detail + ")" : "") : "HTTP " + res.status);
+        return data;
+    }
+    const post = (body) => api("/api/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const fmt = (iso) => iso ? new Date(iso).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" }) : "—";
+
+    async function wczytaj() {
+        const lista = await api("/api/users");
+        $("lista").innerHTML = lista.map((u) => `
+            <tr data-login="${esc(u.login)}" class="${u.active ? "" : "off"}">
+                <td><b>${esc(u.login)}</b>${u.login === me.email ? " <span class='muted'>(Ty)</span>" : ""}</td>
+                <td><select class="rola">${Object.entries(ROLE_NAZWY).map(([v, t]) => `<option value="${v}"${v === u.role ? " selected" : ""}>${t}</option>`).join("")}</select></td>
+                <td>${u.active ? "aktywne" : "zablokowane"}</td>
+                <td class="muted">${esc(fmt(u.last_login))}</td>
+                <td><input type="password" class="haslo" placeholder="nowe hasło" autocomplete="new-password" style="width:140px"> <button class="btn zmien" type="button">Zmień</button></td>
+                <td>${u.login === me.email ? "" : u.active ? `<button class="btn danger blokuj" type="button">Zablokuj</button>` : `<button class="btn odblokuj" type="button">Odblokuj</button>`}</td>
+            </tr>`).join("");
+    }
+
+    $("lista").addEventListener("change", async (e) => {
+        if (!e.target.classList.contains("rola")) return;
+        const login = e.target.closest("tr").dataset.login;
+        try { await post({ akcja: "rola", login, rola: e.target.value }); toast(`Rola ${login}: ${ROLE_NAZWY[e.target.value]}`); }
+        catch (err) { toast(err.message, true); }
+        wczytaj().catch(() => {});
+    });
+    $("lista").addEventListener("click", async (e) => {
+        const tr = e.target.closest("tr"); if (!tr) return;
+        const login = tr.dataset.login;
+        try {
+            if (e.target.classList.contains("zmien")) {
+                const haslo = tr.querySelector(".haslo").value;
+                if (haslo.length < 8) { toast("Hasło: co najmniej 8 znaków", true); return; }
+                await post({ akcja: "haslo", login, haslo }); toast(`Zmieniono hasło konta ${login}`);
+            } else if (e.target.classList.contains("blokuj")) {
+                if (!confirm(`Zablokować konto ${login}? Zostanie natychmiast wylogowane.`)) return;
+                await post({ akcja: "aktywny", login, aktywny: false }); toast(`Zablokowano ${login}`);
+            } else if (e.target.classList.contains("odblokuj")) {
+                await post({ akcja: "aktywny", login, aktywny: true }); toast(`Odblokowano ${login}`);
+            } else return;
+            await wczytaj();
+        } catch (err) { if (err.message !== "session") toast(err.message, true); }
+    });
+    $("n-dodaj").addEventListener("click", async () => {
+        const login = $("n-login").value.trim().toLowerCase();
+        try {
+            await post({ akcja: "utworz", login, haslo: $("n-haslo").value, rola: $("n-rola").value });
+            toast(`Założono konto ${login}`); $("n-login").value = ""; $("n-haslo").value = "";
+            await wczytaj();
+        } catch (err) { if (err.message !== "session") toast(err.message, true); }
+    });
+
+    (async () => {
+        try {
+            const cfg = await api("/api/config?strona=konta");
+            me = cfg.user; $("me").textContent = me.email;
+            if (me.role !== "admin") { location.href = "/"; return; }
+            await wczytaj();
+        } catch (e) { if (e.message !== "session") toast(e.message, true); }
+    })();
+</script>
+</body>
+</html>

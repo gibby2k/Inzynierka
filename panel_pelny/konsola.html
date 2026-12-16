@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Konsola centrali – Panel SAP</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='11' rx='2' fill='%232ecc71'/%3E%3Cpath d='M4 6l2 2-2 2' stroke='%23000' fill='none' stroke-width='1.5'/%3E%3C/svg%3E">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        :root { --bg: #12121a; --panel: #1e1e2b; --line: #2c2c3e; --text: #f5f6fa; --muted: #a4b0be; --accent: #3498db; --ok: #2ecc71; --danger: #e74c3c; --warn: #f1c40f; }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+        .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+        .grow { flex: 1; }
+        h1 { font-size: 1.1rem; margin: 0; }
+        .muted { color: var(--muted); font-size: 0.85rem; }
+        .btn { background: #15151e; color: var(--text); border: 1px solid #3d3d4a; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; cursor: pointer; text-decoration: none; display: inline-block; }
+        .btn:hover { border-color: var(--accent); }
+        .btn.on { background: var(--warn); color: #000; border-color: var(--warn); font-weight: bold; }
+        input[type=text] { background: #15151e; color: var(--text); border: 1px solid #3d3d4a; border-radius: 8px; padding: 6px 10px; font-size: 0.88rem; min-width: 220px; }
+        label { font-size: 0.85rem; color: var(--muted); display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+        .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #555; margin-right: 6px; vertical-align: middle; }
+        .dot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+        .dot.err { background: var(--danger); }
+        .dot.wait { background: var(--warn); }
+        #term { flex: 1; min-height: 300px; overflow-y: auto; background: #0b0b10; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+                font-family: Consolas, 'Courier New', monospace; font-size: 0.82rem; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+        #term .l { display: block; }
+        #term .t { color: #636e72; user-select: none; }
+        #term .alarm { color: #ff7675; font-weight: bold; }
+        #term .warn { color: #ffeaa7; }
+        #term .dso { color: #74b9ff; }
+        #term .net { color: #81ecec; }
+        #term .sys { color: #a29bfe; font-style: italic; }
+        mark { background: rgba(241, 196, 15, 0.35); color: inherit; }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #5c1f1a; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+    <div class="card bar">
+        <h1>🖥 Konsola centrali</h1>
+        <span id="stan" class="muted"><span class="dot wait"></span>łączenie…</span>
+        <span class="grow"></span>
+        <span class="muted">Zalogowany: <b id="me">…</b></span>
+        <a class="btn" href="/">← Panel centrali</a>
+        <a class="btn" href="/dso">Panel DSO</a>
+        <a class="btn" href="/wizualizacja">Wizualizacja</a>
+    </div>
+
+    <div class="card bar">
+        <input type="text" id="filtr" placeholder="filtr (np. LINIA, DSO, ALARM)…" spellcheck="false">
+        <label><input type="checkbox" id="tylko"> tylko pasujące</label>
+        <label><input type="checkbox" id="czas" checked> czas odbioru</label>
+        <span class="grow"></span>
+        <span class="muted" id="licz">0 linii</span>
+        <button class="btn" id="pauza" type="button">⏸ Wstrzymaj przewijanie</button>
+        <button class="btn" id="kopiuj" type="button">📋 Kopiuj</button>
+        <button class="btn" id="pobierz" type="button">💾 Zapisz .txt</button>
+        <button class="btn" id="czysc" type="button">🗑 Wyczyść</button>
+    </div>
+
+    <div id="term"></div>
+
+    <div class="muted">Podgląd na żywo tego, co centrala wypisuje na Serial (temat MQTT <code id="temat">…</code>). Tylko odczyt — historia sprzed otwarcia strony nie jest dostępna. Strona dostępna dla ról serwis i administrator.</div>
+    <div id="toast" class="toast" hidden></div>
+
+<script>
+    const MAX_LINII = 5000;
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    let linie = [];          // { t: "12:34:56.789", s: "tekst" }
+    let pauza = false, client = null, mqttCfg = null, topics = null, online = null, polaczony = false;
+
+    function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (el.hidden = true), 5000); }
+    async function api(path) {
+        const res = await fetch(path, { credentials: "same-origin" });
+        if (res.status === 401) { location.href = "/login"; throw new Error("session"); }
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || "HTTP " + res.status);
+        return d;
+    }
+    const czasTeraz = () => { const d = new Date(); return d.toLocaleTimeString("pl-PL") + "." + String(d.getMilliseconds()).padStart(3, "0"); };
+
+    function klasa(s) {
+        if (/ALARM|POZAR|POŻAR|ZWARCIE|PRZERWA|USZKODZ|BLAD|BŁĄD|ERROR|FAIL/i.test(s)) return "alarm";
+        if (/OSTRZ|WARN|UWAGA|nie zacz|timeout/i.test(s)) return "warn";
+        if (/^DSO|DFPlayer/i.test(s)) return "dso";
+        if (/MQTT|WiFi|WIFI|NTP|siec|sieć/i.test(s)) return "net";
+        return "";
+    }
+    function htmlLinii(x, f) {
+        let tekst = esc(x.s);
+        if (f) { const re = new RegExp("(" + f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi"); tekst = tekst.replace(re, "<mark>$1</mark>"); }
+        const c = x.sys ? "sys" : klasa(x.s);
+        return `<span class="l ${c}">${$("czas").checked ? `<span class="t">${x.t} </span>` : ""}${tekst}</span>`;
+    }
+    function pasuje(x, f) { return !f || !$("tylko").checked || x.s.toLowerCase().includes(f.toLowerCase()); }
+    function renderWszystko() {
+        const f = $("filtr").value.trim();
+        $("term").innerHTML = linie.filter((x) => pasuje(x, f)).map((x) => htmlLinii(x, f)).join("");
+        przewin();
+    }
+    function przewin() { if (!pauza) $("term").scrollTop = $("term").scrollHeight; }
+    function licz() { $("licz").textContent = linie.length + " linii"; }
+
+    function dodaj(teksty, sys = false) {
+        const f = $("filtr").value.trim();
+        const t = czasTeraz();
+        let html = "";
+        for (const s of teksty) {
+            const x = { t, s, sys };
+            linie.push(x);
+            if (pasuje(x, f)) html += htmlLinii(x, f);
+        }
+        if (linie.length > MAX_LINII) { linie = linie.slice(-MAX_LINII); renderWszystko(); }
+        else if (html) { $("term").insertAdjacentHTML("beforeend", html); przewin(); }
+        licz();
+    }
+
+    function stan() {
+        const el = $("stan");
+        if (!polaczony) el.innerHTML = `<span class="dot wait"></span>łączenie z brokerem…`;
+        else if (online === false) el.innerHTML = `<span class="dot err"></span>centrala OFFLINE`;
+        else if (online === true) el.innerHTML = `<span class="dot ok"></span>centrala online`;
+        else el.innerHTML = `<span class="dot wait"></span>połączono, czekam na status centrali`;
+    }
+
+    // --- MQTT (konto tylko-do-odczytu z /api/config) ---
+    function polacz() {
+        client.connect({
+            useSSL: true, userName: mqttCfg.username, password: mqttCfg.password,
+            onSuccess: () => { polaczony = true; stan(); client.subscribe(topics.konsola); client.subscribe(topics.status); dodaj(["— połączono, nasłuchuję " + topics.konsola + " —"], true); },
+            onFailure: () => { polaczony = false; stan(); setTimeout(polacz, 5000); },
+        });
+    }
+    function onMsg(m) {
+        if (m.destinationName === topics.status) {
+            const nowy = m.payloadString === "ONLINE";
+            if (online !== null && nowy !== online) dodaj(["— centrala " + (nowy ? "ONLINE" : "OFFLINE") + " —"], true);
+            online = nowy; stan(); return;
+        }
+        if (m.destinationName !== topics.konsola) return;
+        const txt = m.payloadString.replace(/\n$/, "");
+        if (txt.length) dodaj(txt.split("\n"));
+    }
+
+    // --- przyciski ---
+    $("pauza").addEventListener("click", () => {
+        pauza = !pauza;
+        $("pauza").classList.toggle("on", pauza);
+        $("pauza").textContent = pauza ? "▶ Wznów przewijanie" : "⏸ Wstrzymaj przewijanie";
+        przewin();
+    });
+    $("term").addEventListener("scroll", () => {
+        const t = $("term"); const naDole = t.scrollHeight - t.scrollTop - t.clientHeight < 30;
+        if (!naDole && !pauza) { pauza = true; $("pauza").classList.add("on"); $("pauza").textContent = "▶ Wznów przewijanie"; }
+    });
+    $("czysc").addEventListener("click", () => { linie = []; $("term").innerHTML = ""; licz(); });
+    $("filtr").addEventListener("input", renderWszystko);
+    $("tylko").addEventListener("change", renderWszystko);
+    $("czas").addEventListener("change", renderWszystko);
+    const jakoTekst = () => linie.map((x) => x.t + " " + x.s).join("\n");
+    $("kopiuj").addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(jakoTekst()); toast("Skopiowano " + linie.length + " linii"); } catch (e) { toast("Nie udało się skopiować"); }
+    });
+    $("pobierz").addEventListener("click", () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([jakoTekst()], { type: "text/plain" }));
+        a.download = "konsola-sap-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".txt";
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    async function init() {
+        try {
+            const cfg = await api("/api/config?strona=konsola");
+            mqttCfg = cfg.mqtt; topics = cfg.topics;
+            $("me").textContent = cfg.user.email + " (" + (cfg.user.roleName || cfg.user.role) + ")";
+            if (!topics.konsola) { toast("Worker nie zna tematu konsoli — wdróż nowy _worker.js"); return; }
+            $("temat").textContent = topics.konsola;
+            client = new Paho.MQTT.Client(mqttCfg.host, Number(mqttCfg.port), mqttCfg.path, "sap-kons-" + Math.random().toString(16).slice(2, 10));
+            client.onMessageArrived = onMsg;
+            client.onConnectionLost = () => { polaczony = false; stan(); dodaj(["— utracono połączenie z brokerem, ponawiam —"], true); setTimeout(polacz, 3000); };
+            polacz();
+        } catch (e) { if (e.message !== "session") toast("Błąd uruchomienia konsoli: " + e.message); }
+    }
+    document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
