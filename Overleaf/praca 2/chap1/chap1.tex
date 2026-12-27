@@ -1,0 +1,106 @@
+% ********** Rozdział 1 **********
+% Rozdział 1 (szablon uczelni: Wstęp; seminarium: część formalna i cel pracy).
+% Komentarze "TODO" usuń, gdy podrozdział będzie napisany.
+
+\chapter{Wstęp}
+\label{sec:chapter1}
+
+% --------------------------------------------------------------
+\section{Wprowadzenie}
+\label{sec:wprowadzenie}
+
+Skuteczność ewakuacji z obiektów budowlanych zależy w decydującym stopniu
+od szybkości wykrycia zagrożenia oraz od czytelności informacji przekazywanych
+osobom przebywającym w zagrożonej strefie.
+
+Do wykrywania pożaru we wczesnym stadium służą systemy alarmu pożarowego
+(SAP), określane w przepisach jako systemy sygnalizacji pożarowej (SSP).
+System ten samoczynnie wykrywa pożar za pomocą czujek pożarowych i przekazuje informację
+o zagrożeniu do centrali sygnalizacji pożarowej (CSP). Centrala realizuje
+procedurę alarmowania, uruchamia sygnalizatory oraz steruje urządzeniami
+przeciwpożarowymi.
+
+Obowiązek stosowania SAP w określonych obiektach, m.in. w budynkach
+użyteczności publicznej wysokich i~wysokościowych, szpitalach, dużych
+obiektach handlowych oraz budynkach zamieszkania zbiorowego, wynika
+z~§~28 rozporządzenia Ministra Spraw Wewnętrznych i Administracji
+z dnia 7 czerwca 2010~r. w sprawie ochrony przeciwpożarowej budynków,
+innych obiektów budowlanych i terenów~\cite{rozp_mswia_2023}.
+
+Samo wykrycie pożaru nie zapewnia jeszcze sprawnej ewakuacji. Alarmowy sygnał
+akustyczny informuje o wystąpieniu zagrożenia, lecz sam w sobie nie określa jego rodzaju.
+Funkcję tę pełni dźwiękowy system ostrzegawczy (DSO), który rozgłasza
+komunikaty głosowe w obiekcie~\cite{pergala2021}. Komunikat słowny pozwala
+odróżnić ewakuację od odwołania alarmu czy testu systemu oraz przekazać
+osobom przebywającym w obiekcie polecenia dotyczące sposobu postępowania.
+W obiektach wymienionych w~\S~29 przywołanego rozporządzenia DSO ma nadawać
+komunikaty zarówno samoczynnie, na sygnał z SAP, jak i na polecenie
+operatora~\cite[\S~29 ust.~1]{rozp_mswia_2023}, co wymaga współpracy obu
+systemów.
+
+Rozwijane są również rozwiązania umożliwiające zdalny nadzór nad systemami
+bezpieczeństwa pożarowego. Udostępnienie stanu systemu uprawnionym osobom,
+niezależnie od miejsca ich przebywania, pozwala skrócić czas reakcji na
+alarm~\cite{zhou2022cloudfas}. Do samego podglądu wystarcza przesyłanie danych z centrali do aplikacji. Jeżeli użytkownik ma także sterować systemem, wymiana danych musi być dwukierunkowa.
+
+W niniejszej pracy zaprojektowano i wykonano prototyp centrali SAP zintegrowanej z dźwiękowym systemem ostrzegawczym, wyposażony
+w zdalną wizualizację stanu systemu w aplikacji webowej. Centrala realizuje
+m.in. alarm dwustopniowy, nadzór linii dozorowych, poziomy dostępu
+użytkowników oraz automatyczne sterowanie DSO.
+
+% W~logice działania centrali uwzględniono m.in. rozwiązania wzorowane na wymaganiach norm serii PN-EN~54m.in. alarm dwustopniowy, nadzór linii dozorowych, poziomy dostępu użytkowników oraz automatyczne sterowanie DSO.
+
+
+% --------------------------------------------------------------
+\section{Cel i zakres pracy}
+\label{sec:cel}
+
+Celem pracy jest zaprojektowanie oraz implementacja prototypu systemu
+sygnalizacji pożarowej zintegrowanego z dźwiękowym systemem ostrzegawczym.
+System umożliwia wizualizację stanu centrali oraz dwukierunkową komunikację
+aplikacji webowej z centralą współpracującą z czujkami pożarowymi
+i urządzeniami wykonawczymi.
+
+Zakres pracy obejmuje:
+\begin{enumerate}[a)]
+  \item przegląd rozwiązań stosowanych w systemach bezpieczeństwa pożarowego
+        oraz analizę protokołów komunikacyjnych pod kątem transmisji danych
+        w systemach wbudowanych,
+  \item opracowanie koncepcji systemu, w tym architektury rozwiązania
+        i struktury wymiany danych pomiędzy warstwą sprzętową a aplikacją
+        nadzorczą,
+  \item budowę modelu fizycznego centrali opartego na mikrokontrolerze ESP32,
+        czujkach pożarowych oraz elementach wykonawczych symulujących
+        urządzenia stosowane w systemach sygnalizacji pożarowej,
+  \item implementację warstwy komunikacyjnej zapewniającej dwukierunkową
+        transmisję danych pomiędzy centralą a aplikacją webową w czasie
+        rzeczywistym,
+  \item opracowanie graficznego interfejsu użytkownika prezentującego
+        stany alarmowe i umożliwiającego sterowanie funkcjami systemu,
+  \item przeprowadzenie testów funkcjonalnych prototypu, weryfikację
+        poprawności przesyłania komunikatów oraz analizę niezawodności
+        działania systemu.
+\end{enumerate}
+
+Opracowane rozwiązanie ma charakter prototypu dydaktycznego. Nie podlega
+certyfikacji Centrum Naukowo-Badawczego Ochrony Przeciwpożarowej -- Państwowego
+Instytutu Badawczego (CNBOP-PIB) i nie jest przeznaczone do ochrony
+rzeczywistych obiektów.
+
+% --------------------------------------------------------------
+\section{Układ pracy}
+\label{sec:uklad}
+
+% TODO: ZWERYFIKOWAĆ NA KONIEC KOŃCÓW (treść zależy od ostatecznego układu rozdziałów)
+
+Praca składa się z czterech rozdziałów. W rozdziale~\ref{sec:chapter2}
+przedstawiono zasadę działania systemów alarmu pożarowego oraz dźwiękowych
+systemów ostrzegawczych, wymagania prawne, przegląd rozwiązań komercyjnych
+i analizę protokołów komunikacyjnych.
+
+Rozdział~\ref{sec:chapter3} otwierają wymagania wobec prototypu, sformułowane
+na podstawie tej analizy. Dalej opisano architekturę, warstwę sprzętową, oprogramowanie centrali, dźwiękowy system ostrzegawczy, komunikację MQTT, aplikację webową oraz zastosowane mechanizmy bezpieczeństwa. Rozdział kończy zestawienie
+realizacji zadań szczegółowych pracy.
+
+W rozdziale~\ref{sec:chapter4} przedstawiono wyniki testów prototypu,
+kierunki dalszego rozwoju oraz wnioski. % TODO: dopisać załączniki, jeśli będą

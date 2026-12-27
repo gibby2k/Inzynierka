@@ -1,0 +1,182 @@
+% *************** Front matter ***************
+
+% ************************************************************
+% W tym miejscu mo¿esz zdefiniowaæ wygl¹d strony tytu³owej
+% Mo¿esz tak¿e zdefiniowaæ dedykacjê albo wy³¹czyæ j¹
+% ************************************************************
+
+% *************** Strona tytu³owa ***************
+\pagestyle{empty}
+\pagenumbering{arabic}
+
+
+
+
+\noindent
+%\hspace*{-3cm}
+%\vspace*{-4cm}\vspace*{-4cm}
+%\includegraphics[width=0.7\textwidth]{img/logo_2}
+%\begin{figure}[htb]
+	
+	%\caption{}
+	%\label{fig:logo}
+%\end{figure}
+%\vspace*{1.5cm}
+
+
+
+
+\AddToShipoutPictureBG*{
+	\AtPageUpperLeft{\raisebox{-\height}{
+		\includegraphics[height=0.23\paperwidth]{img/logo_2}
+	}
+}}
+
+
+	
+
+   
+  
+  
+\vspace*{4cm}
+
+\begin{tabular}{l}
+ \HUGE PRACA DYPLOMOWA \\
+ \HUGE INŻYNIERSKA \\
+ \LARGE
+na kierunku Teleinformatyka\\
+\end{tabular}
+
+\vfill
+
+
+	\begin{tabular}{p{15cm}}
+		\Large\bfseries
+		\textbf {System alarmowy pożaru zintegrowany z dźwiękowym systemem ostrzegawczym}\\
+		\\
+		\large\bfseries
+		\textbf{Visualization of a fire alarm system integrated with a Evacuation Voice Alarm System}\\
+	\end{tabular}
+   
+
+\vfill
+\begin{tabular}{l}
+\Large Igor Gabrych\\
+122468\\
+\\
+\\
+Promotor: dr inż. Piotr Grad\\
+\\
+    Bydgoszcz, grudzień 2026\\ %\today\\
+\end{tabular}
+
+\cleardoublepage
+
+% *************** Dedykacja ***************
+%\vspace*{\fill}
+%{\hfill\sffamily\itshape ...}
+%\cleardoublepage
+
+% *************** Spis treci ***************
+
+\pagestyle{headings}
+\addtocounter{page}{1}
+\setcounter{page}{2}
+
+
+\pagestyle{plain}
+\scriptsize
+
+\section*{Metryka pracy dyplomowej}
+\subsubsection*{Dane ogólne}
+\begin{tabular}{p{3cm}p{12cm}}
+Nazwa Uczelni & Politechnika Bydgoska im. Jana i Jędrzeja Śniadeckich\\
+Wydział & Telekomunikacji, Informatyki i Elektrotechniki \\
+Kierunek & Teleinformatyka\\
+Tryb studiów & stacjonarne\\
+Dane autora & Igor Gabrych, 122468\\
+Dane promotora & dr inż. Piotr Grad\\
+\end{tabular}
+
+\subsubsection*{Dane dotyczące pracy dyplomowej}
+\begin{tabular}{p{3cm}p{12cm}}
+Język pracy & język polski [PL] \\
+Tytuł pracy  & System alarmowy pożaru zintegrowany z dźwiękowym systemem ostrzegawczym\\
+Opis pracy & Celem pracy jest zaprojektowanie oraz implementacja prototypu systemu SAP (Systemu Alarmowego Pożaru), zintegrowanego z systemem DSO (Dźwiękowym Systemem Ostrzegawczym). System będzie umożliwiał wizualizację i dwukierunkową komunikację aplikacji webowej ze sterownikiem SAP współpracującym z czujnikami i urządzeniami wykonawczymi.
+Zakres pracy obejmuje:
+a) Przegląd rozwiązań stosowanych w nowoczesnych systemach bezpieczeństwa pożarowego oraz analiza dostępnych protokołów komunikacyjnych pod kątem transmisji danych w systemach wbudowanych.
+b) Opracowanie koncepcji systemu: zaprojektowanie architektury rozwiązania, w tym struktury wymiany danych pomiędzy warstwą sprzętową a webową aplikacją nadzorczą.
+c) Realizacja warstwy sprzętowej: budowa modelu fizycznego opartego na mikrokontrolerze lub mikrokontrolerach, czujnikach umożliwiających wykrycie pożaru oraz elementach wykonawczych, symulujących rzeczywiste urządzenia stosowane w systemach SAP.
+d) Implementacja warstwy komunikacyjnej: oprogramowanie modułów sprzętowych oraz konfiguracja środowiska sieciowego w celu zapewnienia dwukierunkowej transmisji danych między aplikacją webową a sterownikiem systemu SAP w czasie rzeczywistym.
+e) Projekt i wykonanie wizualizacji: stworzenie interfejsu graficznego użytkownika (GUI) prezentującego w czytelny i intuicyjny sposób stany alarmowe oraz umożliwiającego sterowanie funkcjami systemu.
+f) Testy i weryfikacja: przeprowadzenie testów funkcjonalnych prototypu, weryfikacja poprawności przesyłania komunikatów oraz analiza niezawodności działania systemu.\\
+Typ pracy & inżynierska\\
+Streszczenie  & Do uzupełnienia po zakończeniu pracy.\\
+Słowa kluczowe & system alarmowy pożaru, dźwiękowy system ostrzegawczy, ESP32, MQTT, aplikacja webowa \\
+\end{tabular}
+
+
+%\subsubsection*{Egzamin dyplomowy}
+%\begin{tabular}{p{3cm}p{12cm}}
+%	Z³o¿y³ egzamin \newline dyplomowy w dniu &  ..................................................................................\\
+%	z wynikiem & ..................................................................................\\
+%	Ogólny wynik studiów &  ..................................................................................\\
+%	Dodatkowe wnioski \newline i uwagi Komisji &  ............................................................................................................................ ............................................................................................................................ ............................................................................................................................\\
+%\end{tabular}
+
+
+
+\newpage
+\section*{Diploma thesis record}
+\subsubsection*{General information}
+\begin{tabular}{p{3cm}p{12cm}}
+University name & Bydgoszcz University of Science and Technology\\
+Faculty &  Telecommunications, Computer  Science  
+and Electrical Engineering\\
+Field of study & Teleinformatics \\
+Mode of study & full-time \\
+Author's information & Igor Gabrych, 122468 \\
+Supervisor's information & Piotr Grad, PhD Eng. \\
+\end{tabular}
+
+\subsubsection*{Data regarding the diploma thesis}
+\begin{tabular}{p{3cm}p{12cm}}
+Language of thesis & Polish [PL] \\
+Title of thesis & Visualization of a fire alarm system integrated with a Evacuation Voice Alarm System \\
+Description  & The aim of the thesis is to design and implement a prototype of a fire alarm system (SAP) integrated with a voice alarm system (DSO). The system will enable visualization and two-way communication between a web application and the fire alarm controller, which works with sensors and actuators. The scope of the thesis includes: 
+a) A review of solutions used in modern fire safety systems and an analysis of available communication protocols in terms of data transmission in embedded systems. 
+b) Development of the system concept: design of the solution architecture, including the structure of data exchange between the hardware layer and the web-based supervisory application. 
+c) Implementation of the hardware layer: construction of a physical model based on a microcontroller or microcontrollers, sensors capable of detecting fire, and actuators simulating real devices used in fire alarm systems. 
+d) Implementation of the communication layer: programming of the hardware modules and configuration of the network environment to provide two-way, real-time data transmission between the web application and the fire alarm controller. 
+e) Design and implementation of the visualization: creation of a graphical user interface (GUI) that presents alarm states in a clear and intuitive way and allows system functions to be controlled. 
+f) Testing and verification: functional tests of the prototype, verification of correct message transmission and analysis of system reliability.\\
+Type of thesis & Engineer's \\
+Abstract & To be completed after the thesis is finished.\\
+Keywords & fire alarm system, voice alarm system, ESP32, MQTT, web application \\
+\end{tabular}
+
+
+%\subsubsection*{Diploma exam}
+%\begin{tabular}{p{3cm}p{12cm}}
+%	He passed \newline the diploma examination on &  ..................................................................................\\
+%	with result & ..................................................................................\\
+%	Overall result of studies &  ..................................................................................\\
+%	Additional requests \newline and Commission comments &  ............................................................................................................................ ............................................................................................................................ ............................................................................................................................\\
+%\end{tabular}
+
+
+
+
+
+
+
+\normalsize
+%\includepdf[pages={1}]{karta_pracy.pdf}
+
+\clearpage
+
+
+\tableofcontents
+
+%\addtocounter{page}{1}
+% *************** Koniec front matter ***************

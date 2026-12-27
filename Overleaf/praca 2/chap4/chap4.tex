@@ -1,0 +1,372 @@
+% ********** Rozdział 4 **********
+% Rozdział 4 (szablon uczelni: Wnioski; seminarium: rozdział III): testy, wnioski, opis dodatkowy.
+
+\chapter{Testy i wnioski}
+\label{sec:chapter4}
+
+% --------------------------------------------------------------
+\section{Stanowisko i metodyka testów}
+\label{sec:metodyka}
+
+Testy przeprowadzono na prototypie zmontowanym w obudowie
+(podrozdział~\ref{sec:montaz}). Do linii L1 i L2 dołączono czujki DOR-40,
+do wejścia WE8 czujkę autonomiczną ADR-20N, do wyjść PK2 i PK3 dwa
+wentylatory 12~V, a do odtwarzacza dwa głośniki. Centrala była zasilana
+z zasilacza sieciowego, z akumulatorem dołączonym przez moduł YX850.
+% RYSUNEK: zdjęcie stanowiska testowego (img/stanowisko.jpg)
+
+Testy prowadzono od 17 do 23 grudnia 2026~r. na kolejnych wersjach programu
+centrali, od 4.1.1 do 4.1.7. Wyniki odczytywano w trzech miejscach:
+\begin{itemize}
+  \item na wyświetlaczu, diodach i brzęczyku centrali,
+  \item w konsoli centrali, którą aplikacja webowa wyświetla na podstawie
+        wiadomości MQTT, oraz na stronie diagnostyki
+        (podrozdział~\ref{sec:panel}),
+  \item na multimetrze UNI-T UT33C+, którym mierzono napięcia i prądy;
+        prąd mierzono na zakresie 200~mA (rozdzielczość 0,1~mA) albo
+        10~A (rozdzielczość 10~mA).
+\end{itemize}
+
+Przy porównaniu odczytów centrali z multimetrem oba odczyty wykonywano w tej
+samej chwili i w tym samym punkcie układu. Błąd względny wskazania centrali
+obliczano ze wzoru
+\begin{equation}
+\delta = \frac{U_{\mathrm{c}} - U_{\mathrm{m}}}{U_{\mathrm{m}}} \cdot 100\%,
+\label{eq:blad}
+\end{equation}
+gdzie $U_{\mathrm{c}}$ jest napięciem wskazanym przez centralę,
+a $U_{\mathrm{m}}$ napięciem zmierzonym multimetrem.
+
+% --------------------------------------------------------------
+\section{Testy funkcjonalne}
+\label{sec:testy_funkcjonalne}
+
+Scenariusze testów i ich wyniki zestawiono w Tabeli~\ref{tab:testy}.
+Każdy scenariusz odnosi się do wymagania z podrozdziału~\ref{sec:wymagania}.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Wyniki testów funkcjonalnych (opracowanie własne)}
+\label{tab:testy}
+\begin{tabular}{|c|>{\raggedright\arraybackslash}p{4.6cm}
+               |>{\raggedright\arraybackslash}p{5.4cm}
+               |>{\raggedright\arraybackslash}p{1.2cm}
+               |>{\raggedright\arraybackslash}p{1.6cm}|}\hline
+\textbf{Lp.} & \textbf{Scenariusz} & \textbf{Wynik} & \textbf{Wym.}
+  & \textbf{Ocena} \\ \hline
+1. & Zadziałanie czujek na liniach L1 i L2 & alarm I stopnia, po upływie
+  $T_1$ alarm II stopnia, załączenie PK2 i PK3, komunikat ewakuacyjny
+  w pętli & WF1, WF3, WF8 & spełnione \\ \hline
+2. & Wyjęcie czujki z gniazda & uszkodzenie linii, brak alarmu & WF1
+  & spełnione \\ \hline
+3. & Zwarcie linii & uszkodzenie linii, brak alarmu & WF1 & spełnione \\ \hline
+4. & Skasowanie alarmu II stopnia z aplikacji (kod P3) & wyłączenie
+  wentylatorów, kasowanie czujek, komunikat odwołujący alarm & WF10, WF12
+  & spełnione \\ \hline
+5. & Zadziałanie czujki ADR-20N (WE8) & alarm pożarowy & WF2 & spełnione \\ \hline
+6. & Obsługa z klawiatury centrali & reakcja wyświetlacza, diod
+  i brzęczyka, poziomy dostępu & WF5, WF6 & spełnione \\ \hline
+7. & Wyjęcie karty microSD & usterka ,,Awaria DSO'' na centrali,
+  w aplikacji i w pamięci zdarzeń & -- & spełnione \\ \hline
+8. & Uszkodzenie i potwierdzenie klawiszem A & dioda USZKODZENIE miga,
+  po potwierdzeniu świeci, nowe uszkodzenie znów miga & WF5 & spełnione \\ \hline
+9. & Zanik zasilania sieciowego & praca z akumulatora, restart centrali,
+  powrót do sieci po ok.\ 12~s & WN6 & spełnione z~ograniczeniem \\ \hline
+10. & Tryb \textit{personel nieobecny} & % TODO 28.12
+  & WF4 & \\ \hline
+11. & Komunikat ręczny z panelu DSO w czasie alarmu & % TODO 28.12
+  & WF9 & \\ \hline
+12. & Utrata połączenia z Wi-Fi lub brokerem & % TODO 28.12
+  & WN1 & \\ \hline
+\end{tabular}
+\end{table}
+% Scenariusz 7: nadzór odtwarzacza nie ma osobnego wymagania WF.
+
+W scenariuszu~1 czas $T_1$ ustawiono na 15~s. Wentylatory i komunikat
+ewakuacyjny uruchomiły się w chwili przejścia w alarm II stopnia, a po
+skasowaniu alarmu z aplikacji (scenariusz~4) centrala odcięła zasilanie
+linii na 0,5~s, wyłączyła wentylatory i nadała komunikat odwołujący alarm.
+
+Sprawdzono również skasowanie alarmu w chwili, gdy dym nadal znajdował się
+w czujce. Czujka wracała do dozorowania, a następnie ponownie wykrywała dym.
+Od skasowania alarmu do ponownego zgłoszenia alarmu przez centralę mijało
+około 5~s. Przy poprzednich ustawieniach (odcięcie zasilania na 3~s
+i 5~s bez oceny linii) czas ten wynosił około 12~s.
+
+W jednym z testów komunikat odwołujący alarm nie rozpoczął się za pierwszym
+razem. Centrala wykryła to na podstawie wyjścia BUSY odtwarzacza, zresetowała
+moduł i odtworzyła komunikat ponownie. Zdarzenie wystąpiło w chwili
+jednoczesnego wyłączenia wentylatorów i przywrócenia zasilania linii, dlatego
+jego prawdopodobną przyczyną było zakłócenie od przełączanych obwodów.
+Kontrola sprawności odtwarzacza (podrozdział~\ref{sec:dso_wspolpraca})
+zapobiegła pominięciu komunikatu.
+
+Scenariusz~9 spełnia wymaganie WN6 tylko częściowo. Centrala pracuje
+z akumulatora, ale przełączenie źródeł powoduje restart mikrokontrolera,
+a przez około 12~s centrala nie nadzoruje linii.
+
+Test zwarcia (scenariusz~3) powtórzono 26.12 po zmianie programu, wielokrotnie
+na obu liniach, w tym przez chwilowe i przerywane zwieranie przewodów.
+Każde zwarcie trwające dłużej niż 1~s centrala zgłosiła jako uszkodzenie linii,
+a po jego usunięciu zapisała w pamięci zdarzeń powrót linii do sprawności.
+Zwarcia krótsze niż 1~s oraz drgający styk nie zmieniały stanu uszkodzenia.
+W żadnej próbie nie wystąpił fałszywy alarm, mimo że prąd przy zwieraniu
+i rozwieraniu przechodził przez pasmo alarmu. Prąd zwarcia wskazywany przez
+centralę wynosił 10,32--10,33~mA na linii L1 i 10,14--10,17~mA na linii L2,
+zgodnie z pomiarami z Tabeli~\ref{tab:linie_plytka}.
+
+Po wyjęciu czujki z gniazda (scenariusz~2) prąd linii spadał do około
+0~mA, a napięcie linii rosło do napięcia szyny. Centrala zgłaszała przerwę
+linii po około 1~s, a po ponownym włożeniu czujki zapisywała powrót linii
+do sprawności. Sprawdzono także uszkodzenie toru pomiarowego linii: po
+zwarciu dolnego rezystora dzielnika linii L1 napięcie na wejściu
+przetwornika spadło do zera i centrala zgłosiła uszkodzenie tej linii.
+Uszkodzenie układu pomiarowego nie pozostaje więc niezauważone.
+W ten sam sposób sprawdzono kontrolę pomiaru szyny: po zwarciu dolnego
+rezystora dzielnika szyny centrala już przy starcie przyjęła do obliczeń
+napięcie nominalne 12,7~V i zgłosiła uszkodzenie pomiaru szyny (,,USZK. POM. SZYNY''), a obie linie
+pozostały w dozorowaniu z prądem około 2,0~mA.
+
+% --------------------------------------------------------------
+\section{Pomiary elektryczne}
+\label{sec:pomiary}
+
+\subsection{Linie dozorowe}
+Prądy i napięcia linii po przeniesieniu układu na płytkę uniwersalną
+przedstawiono w Tabeli~\ref{tab:linie_plytka}. Wszystkie stany mieszczą się
+w pasmach progów z Tabeli~\ref{tab:progi_linii}, z zapasem po obu stronach.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Stany linii odczytane przez centralę, 20.12.2026, szyna
+12,64--12,81~V (opracowanie własne)}
+\label{tab:linie_plytka}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.2cm}
+                |>{\raggedright\arraybackslash}p{5cm}
+                |>{\raggedright\arraybackslash}p{5cm}|}\hline
+\textbf{Stan} & \textbf{Linia L1} & \textbf{Linia L2} \\ \hline
+dozorowanie & 2,05--2,15~mA; 10,49--10,59~V & 2,09--2,18~mA; 10,45--10,54~V \\ \hline
+wyjęta czujka & $-$0,10~mA & $-$0,02 do $-$0,06~mA \\ \hline
+alarm & 5,08--5,12~mA; 7,52--7,68~V & 5,05--5,09~mA; 7,50--7,65~V \\ \hline
+zwarcie & 10,35--10,44~mA & 10,18--10,26~mA \\ \hline
+\end{tabular}
+\end{table}
+
+Ujemne wartości przy wyjętej czujce wynikają z niedokładności pomiaru.
+Napięcia szyny i linii są wtedy prawie równe, a ich różnica we
+wzorze~(\ref{eq:prad_linii}) jest mniejsza niż błąd przetwornika. Nie wpływa
+to na rozpoznanie przerwy, której próg wynosi 1,0~mA.
+
+W alarmie II stopnia napięcie linii zmierzone multimetrem spadło z 7,66 do
+7,20~V. Wentylatory obciążają wtedy szynę i obniżają jej napięcie, a wraz
+z nim napięcie linii. Prąd linii, obliczany ze wzoru~(\ref{eq:prad_linii})
+z różnicy napięć szyny i linii, pozostaje przy tym w paśmie alarmu. Potwierdza
+to zasadność kryterium prądowego (podrozdział~\ref{sec:linie_prototyp}).
+
+\subsection{Dwie czujki na jednej linii}
+Prototyp ma po jednej czujce na linii, dlatego dodatkowo sprawdzono linię
+L1 z dwiema czujkami DOR-40 połączonymi równolegle (rezystor końcowy
+w ostatnim gnieździe). Wyniki odczytane przez centralę zestawiono
+w Tabeli~\ref{tab:dwie_czujki}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Prąd linii z jedną i z dwiema czujkami, szyna 12,6--12,7~V
+(opracowanie własne)}
+\label{tab:dwie_czujki}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{6.4cm}
+                |>{\raggedright\arraybackslash}p{3.2cm}
+                |>{\raggedright\arraybackslash}p{3.6cm}|}\hline
+\textbf{Stan} & \textbf{Prąd linii} & \textbf{Zgłoszenie alarmu} \\ \hline
+dozorowanie, jedna czujka & 2,04--2,07~mA & -- \\ \hline
+dozorowanie, dwie czujki & 2,06~mA & -- \\ \hline
+alarm jednej czujki & 5,0--5,1~mA & po 1,60--1,63~s \\ \hline
+alarm obu czujek jednocześnie & 6,0--6,4~mA & po 1,6~s \\ \hline
+\end{tabular}
+\end{table}
+
+Dołączenie drugiej czujki nie zmieniło prądu dozorowania w sposób
+mierzalny: różnica była mniejsza niż wahania wskazań między kolejnymi
+pomiarami (około 0,02~mA). Rzeczywisty pobór prądu czujki w dozorowaniu
+jest więc wyraźnie mniejszy od wartości maksymalnej podanej przez
+producenta (60~$\mu$A~\cite[s.~4]{dor40_ik}), a ograniczenie liczby czujek
+na linii wyznaczone w podrozdziale~\ref{sec:linie_prototyp} dotyczy
+najgorszego przypadku.
+
+Przy jednoczesnym alarmie obu czujek prąd linii wyniósł 6,0--6,4~mA i był
+tylko o około 0,5~mA mniejszy od pierwotnie przyjętego progu zwarcia
+(6,8~mA). Na podstawie tego wyniku próg zwarcia podniesiono do 7,5~mA
+(program w wersji 4.3) i powtórzono testy. Alarm obu czujek był nadal
+rozpoznawany po 1,6~s. Zwarcia, wykonywane przewodem trzymanym w ręku,
+centrala zgłaszała jako uszkodzenie linii po 1~s od ustalenia się
+styku, a liczba pomiarów w paśmie alarmu nie przekroczyła przy tym 4,
+więc żadne zwarcie nie wywołało alarmu.
+
+\subsection{Dokładność pomiaru napięć}
+Wskazania centrali porównano z multimetrem
+(Tabela~\ref{tab:kalibracja}). Błędy obliczono ze
+wzoru~(\ref{eq:blad}) dla średnich z zakresów odczytów.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Porównanie wskazań centrali z multimetrem, 23.12.2026
+(opracowanie własne)}
+\label{tab:kalibracja}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{1.6cm}
+                |>{\raggedright\arraybackslash}p{4.2cm}
+                |>{\raggedright\arraybackslash}p{2.4cm}
+                |>{\raggedright\arraybackslash}p{2.6cm}
+                |>{\raggedright\arraybackslash}p{1.4cm}|}\hline
+\textbf{Punkt} & \textbf{Warunki} & \textbf{Multimetr} & \textbf{Centrala}
+  & \textbf{Błąd} \\ \hline
+szyna & zasilacz & 12,77~V & 12,75--12,81~V & +0,1\% \\ \hline
+szyna & akumulator & 12,34--12,36~V & 12,36--12,38~V & +0,2\% \\ \hline
+szyna & akumulator, wentylatory & 12,31--12,33~V & 12,33--12,38~V & +0,3\% \\ \hline
+L1 & dozorowanie & 10,48~V & 10,57~V & +0,9\% \\ \hline
+L2 & dozorowanie & 10,48~V & 10,50~V & +0,2\% \\ \hline
+\end{tabular}
+\end{table}
+
+Wszystkie błędy są mniejsze niż 1\%, więc współczynnik kalibracji
+przyjęty w programie nie wymagał zmiany. Największy błąd wystąpił na linii
+L1 i może wynikać z tolerancji rezystorów jej dzielnika.
+
+\subsection{Pobór prądu i zasilanie rezerwowe}
+Wyniki pomiaru poboru prądu i oszacowanie czasu pracy z akumulatora
+przedstawiono w podrozdziale~\ref{sec:komponenty}
+(Tabela~\ref{tab:pobor}). W dozorowaniu centrala pobiera z akumulatora około
+0,1~A, co przy akumulatorze 1,3~Ah daje około 13~h pracy. W alarmie II
+stopnia pobór wynosi od około 0,5 do 1~A. Pomiar w przewodzie akumulatora wykazał, że w czasie
+pracy z zasilacza akumulator nie jest doładowywany.
+
+% --------------------------------------------------------------
+\section{Testy komunikacji i niezawodności}
+\label{sec:testy_komunikacji}
+
+\subsection{Opóźnienie przesyłania danych}
+% TODO (28.12): opóźnienie zdarzenie -> panel (WN5) i alarm II st. ->
+% początek komunikatu (WN4). Np. 10 powtórzeń: średnia, min, max.
+% Wyniki wpisać do tabeli poniżej.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Opóźnienia w systemie (opracowanie własne)}
+\label{tab:opoznienia}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{6cm}
+                |c|c|c|c|}\hline
+\textbf{Pomiar} & \textbf{Średnia} & \textbf{Min.} & \textbf{Maks.}
+  & \textbf{Wym.} \\ \hline
+alarm II stopnia $\rightarrow$ początek komunikatu & & & & WN4 \\ \hline
+zmiana stanu centrali $\rightarrow$ aplikacja webowa & & & & WN5 \\ \hline
+polecenie z aplikacji $\rightarrow$ reakcja centrali & & & & -- \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Utrata i odtworzenie łączności}
+W czasie testów kasowania (26.12) wystąpiła samoistna, około 11-sekundowa
+przerwa w połączeniu z brokerem. Centrala w tym czasie nadal wykrywała alarmy
+i sterowała wyjściami, a zdarzenia z tego okresu wysłała do aplikacji po
+ponownym nawiązaniu połączenia.
+% TODO (28.12): wyłączenie Wi-Fi / brokera: czy centrala dalej alarmuje
+% lokalnie, po jakim czasie panel pokazuje OFFLINE, czy po powrocie panel
+% pokazuje aktualny stan. Ewentualnie test 24 h.
+
+% --------------------------------------------------------------
+\section{Ocena wyników i ograniczenia prototypu}
+\label{sec:ocena}
+
+Stopień spełnienia wymagań zestawiono w Tabeli~\ref{tab:ocena_wym}.
+
+\begin{table}[htb]
+\centering
+\small
+\caption{Spełnienie wymagań (opracowanie własne)}
+\label{tab:ocena_wym}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.4cm}
+                |>{\raggedright\arraybackslash}p{3.2cm}
+                |>{\raggedright\arraybackslash}p{8.2cm}|}\hline
+\textbf{Wymaganie} & \textbf{Ocena} & \textbf{Uzasadnienie} \\ \hline
+WF1--WF3, WF5, WF6, WF8, WF10, WF12 & spełnione & testy 1--8
+  w Tabeli~\ref{tab:testy} \\ \hline
+WF4, WF9, WF11 & % TODO 28.12
+  & \\ \hline
+WF7 & spełnione & zdarzenia zapisywane w centrali i w bazie danych
+  (podrozdział~\ref{sec:obsluga}) \\ \hline
+WN1 & % TODO 28.12
+  & \\ \hline
+WN2, WN3 & spełnione w projekcie & TLS na wszystkich połączeniach, logowanie,
+  role i rejestr działań (podrozdział~\ref{sec:bezpieczenstwo}) \\ \hline
+WN4, WN5 & % TODO 28.12
+  & \\ \hline
+WN6 & częściowo & praca z akumulatora z restartem centrali przy przełączeniu
+  źródeł \\ \hline
+\end{tabular}
+\end{table}
+
+Prototyp ma ograniczenia, które wynikają z jego dydaktycznego charakteru
+albo zostały ujawnione w testach:
+\begin{itemize}
+  \item nie był badany na zgodność z normami serii EN~54
+        (podrozdział~\ref{sec:przepisy}),
+  \item centrala nie nadzoruje linii głośnikowej, a jedynie sam odtwarzacz
+        komunikatów,
+  \item wejścia cyfrowe WE2--WE8 nie mają nadzoru przewodów, więc przerwa
+        w obwodzie czujki autonomicznej nie jest wykrywana,
+  \item przełączenie na akumulator powoduje restart centrali i przerwę
+        w nadzorze linii trwającą około 12~s,
+  \item akumulator nie jest doładowywany, więc zasilanie rezerwowe działa
+        tylko do jego rozładowania,
+  \item zwarcie linii centrala wskazuje jako mniejszy prąd niż rzeczywisty,
+        z powodu dolnej granicy zakresu przetwornika,
+  \item centrala przechowuje tylko 50 ostatnich zdarzeń, ponieważ pamięć NVS
+        jest wspólna z konfiguracją; starsze wpisy są dostępne tylko
+        w aplikacji webowej,
+  \item kody dostępu są zapisane w programie, a ich zmiana wymaga wgrania nowej
+        wersji programu,
+  \item przy wysyłaniu pamięci zdarzeń centrala nie sprawdza certyfikatu
+        serwera,
+  \item zdalny podgląd i obsługa zależą od dostępności brokera w chmurze.
+\end{itemize}
+
+% --------------------------------------------------------------
+\section{Kierunki dalszego rozwoju}
+\label{sec:rozwoj}
+
+Na podstawie ograniczeń wskazano możliwe kierunki rozwoju systemu:
+\begin{itemize}
+  \item zasilacz buforowy z ładowaniem akumulatora i kontrolą jego stanu
+        oraz z sygnalizacją zaniku napięcia sieciowego, pracujący bez
+        przerwy w zasilaniu przy przełączaniu źródeł,
+  \item nadzór linii głośnikowej DSO, np.\ pomiarem jej impedancji,
+  \item nadzór przewodów wejść cyfrowych za pomocą rezystorów
+        parametrycznych,
+  \item linie adresowalne z izolatorami zwarć, pozwalające wskazać
+        konkretną czujkę,
+  \item zmiana kodów dostępu z poziomu centrali i przechowywanie ich
+        w postaci skrótów,
+  \item sprawdzanie certyfikatu serwera przy wysyłaniu pamięci zdarzeń,
+  \item uwierzytelnianie dwuskładnikowe w aplikacji webowej,
+  \item drugie łącze, np.\ sieć komórkowa, na wypadek awarii Wi-Fi.
+\end{itemize}
+
+% --------------------------------------------------------------
+\section{Wnioski}
+\label{sec:wnioski}
+% Plan: wnioski Igor pisze własnymi słowami (29.12).
+% Krótko, w punktach, wynikające z treści pracy -- NIE opis wykonanych
+% czynności. Do rozważenia:
+%  - czy cel pracy (podrozdział sec:cel) został osiągnięty,
+%  - co dało kryterium prądowe (Tabela tab:linie_zasilanie, spadek napięcia w alarmie II st.),
+%  - czy oddzielenie funkcji alarmowych od sieci się sprawdziło (WN1, testy 28.12),
+%  - czy MQTT spełnił oczekiwania z porównania protokołów (opóźnienia, utrata łączności),
+%  - najważniejsze ograniczenia: zasilanie rezerwowe, brak nadzoru toru DSO.
+\begin{enumerate}
+  \item % TODO
+\end{enumerate}
+
+% ********** Koniec rozdziału **********
