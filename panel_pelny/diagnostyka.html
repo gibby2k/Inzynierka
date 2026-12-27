@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diagnostyka centrali – Panel SAP</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='2' width='14' height='11' rx='2' fill='%233498db'/%3E%3Cpath d='M3 9h2l1.5-3 2 5 1.5-2H13' stroke='%23fff' fill='none' stroke-width='1.3'/%3E%3C/svg%3E">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        :root { --bg: #12121a; --panel: #1e1e2b; --line: #2c2c3e; --text: #f5f6fa; --muted: #a4b0be; --accent: #3498db; --ok: #2ecc71; --danger: #e74c3c; --warn: #f1c40f; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
+        .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+        .grow { flex: 1; }
+        h1 { font-size: 1.1rem; margin: 0; }
+        h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 8px; }
+        .muted { color: var(--muted); font-size: 0.85rem; }
+        .btn { background: #15151e; color: var(--text); border: 1px solid #3d3d4a; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; cursor: pointer; text-decoration: none; display: inline-block; }
+        .btn:hover { border-color: var(--accent); }
+        .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #555; margin-right: 6px; vertical-align: middle; }
+        .dot.ok { background: var(--ok); } .dot.err { background: var(--danger); } .dot.wait { background: var(--warn); }
+        .siatka { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
+        .siatka .card { margin: 0; }
+        pre { margin: 0; font-family: Consolas, 'Courier New', monospace; font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; }
+        .zle { color: #ff7675; } .uwaga { color: #ffeaa7; }
+        .trendy { display: grid; grid-template-columns: repeat(auto-fit, minmax(620px, 1fr)); gap: 16px; margin-bottom: 12px; }
+        .tr { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 10px; min-width: 0; }
+        .tr .gora { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+        .tr .tyt { font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+        .tr .war { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .tr .war small { font-size: 0.8rem; color: var(--muted); font-weight: 400; margin-left: 3px; }
+        .tr svg { width: 100%; height: auto; display: block; margin: 8px 0 6px; }
+        .tr svg text { font-size: 13px; fill: #a4b0be; font-family: Segoe UI, sans-serif; }
+        #werdykt { margin-bottom: 12px; font-size: 0.92rem; line-height: 1.5; } #werdykt ul { margin: 6px 0 0; padding-left: 20px; }
+        .tr .dol { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); }
+        .chip { font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 10px; white-space: nowrap; }
+        .chip.ok { background: rgba(46,204,113,.15); color: #5fe08f; }
+        .chip.uwaga { background: rgba(241,196,15,.15); color: #f7d548; }
+        .chip.zle { background: rgba(231,76,60,.18); color: #ff7b6e; }
+        .chip.brak { background: rgba(164,176,190,.12); color: var(--muted); }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #5c1f1a; padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; }
+    </style>
+    <script src="/sesja.js"></script>
+</head>
+<body>
+    <div class="card bar">
+        <h1>Diagnostyka centrali</h1>
+        <span id="stan" class="muted"><span class="dot wait"></span>łączenie…</span>
+        <span class="grow"></span>
+        <span class="muted">Zalogowany: <b id="me">…</b></span>
+        <a class="btn" href="/">← Panel centrali</a>
+        <a class="btn" href="/konsola">Konsola</a>
+    </div>
+
+    <div class="card bar">
+        <button class="btn" id="odswiez" type="button">Odśwież teraz</button>
+        <span class="muted" id="ost">Brak danych – centrala wysyła je tylko na żądanie tej strony (co 2 s, przez 60 s od ostatniego żądania).</span>
+    </div>
+
+    <div class="card" id="werdykt"><b>Ocena zasobów:</b> <span class="muted">czekam na dane…</span></div>
+
+    <div class="card bar" style="margin:12px 0"><h1 style="font-size:0.95rem">Trendy z ostatnich 10 minut</h1><span class="muted">linie przerywane = granice normy; wartości liczone od otwarcia strony</span></div>
+    <div class="trendy" id="trendy"></div>
+    <div class="card bar" style="margin:12px 0"><h1 style="font-size:0.95rem">Dane bieżące</h1><span class="muted">ostatni pakiet z centrali</span></div>
+    <div class="siatka">
+        <div class="card"><h2>Mikrokontroler ESP32</h2><pre id="d-esp">–</pre></div>
+        <div class="card"><h2>Łączność</h2><pre id="d-net">–</pre></div>
+        <div class="card"><h2>Stan systemu</h2><pre id="d-sys">–</pre></div>
+        <div class="card"><h2>Zasilanie i pomiary</h2><pre id="d-pom">–</pre></div>
+        <div class="card"><h2>Linie dozorowe</h2><pre id="d-linie">–</pre></div>
+        <div class="card"><h2>Wejścia WE1–WE8</h2><pre id="d-we">–</pre></div>
+        <div class="card"><h2>DSO</h2><pre id="d-dso">–</pre></div>
+        <div class="card"><h2>Ostatni pakiet (surowe dane)</h2><pre id="d-raw" class="muted">–</pre></div>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+
+<script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    let dane = {};
+    let client = null, mqttCfg = null, topics = null, online = null, polaczony = false, ostPakiet = 0;
+    const STANY = { 0: "CZUWANIE", 1: "ALARM I STOPNIA", 2: "WERYFIKACJA", 3: "POŻAR (ALARM II STOPNIA)", 4: "AWARIA", 5: "TEST DSO", 6: "ODDYMIANIE", 7: "MENU SYSTEMOWE" };
+    const PRIO = { "-1": "cisza", 0: "muzyka", 1: "komunikat ręczny", 2: "TEST DSO", 3: "ewakuacja ręczna", 4: "odwołanie alarmu", 5: "alarm II stopnia" };
+
+    function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (el.hidden = true), 5000); }
+    async function api(path, body) {
+        const res = await fetch(path, body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin" });
+        if (res.status === 401) { location.href = "/login"; throw new Error("session"); }
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || "HTTP " + res.status);
+        return d;
+    }
+    const wiersz = (k, v, kl) => (k + ":").padEnd(26) + (kl ? `<span class="${kl}">${esc(v)}</span>` : esc(v));
+    const czas = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; return (d ? d + " d " : "") + h + " h " + m + " min " + (s % 60) + " s"; };
+    const kb = (b) => (b / 1024).toFixed(1) + " KB";
+
+    function pokaz(d) {
+        ostPakiet = Date.now();
+        $("ost").textContent = "Ostatnie dane: " + new Date().toLocaleTimeString("pl-PL");
+        $("d-esp").innerHTML = [
+            wiersz("Program centrali", "v" + d.fw),
+            wiersz("Czas pracy", czas(d.up)),
+            wiersz("Powód ostatniego startu", d.rst, d.rst === "WATCHDOG" || d.rst === "BLAD PROGRAMU" || d.rst === "SPADEK NAPIECIA" ? "uwaga" : ""),
+            wiersz("Taktowanie CPU", d.cpu + " MHz"),
+            wiersz("Wolna pamięć RAM", kb(d.heap)),
+            wiersz("Najmniej wolnej RAM", kb(d.heapMin), d.heapMin < 30000 ? "zle" : ""),
+            wiersz("Największy wolny blok", kb(d.heapBlok)),
+            wiersz("Zapas stosu pętli gł.", d.stos + " B", d.stos < 1024 ? "zle" : ""),
+            wiersz("Zapas stosu sieci", (d.stNet || "–") + " B", d.stNet && d.stNet < 1024 ? "zle" : ""),
+            wiersz("Zapas stosu DSO", (d.stDso || "–") + " B", d.stDso && d.stDso < 768 ? "zle" : ""),
+            wiersz("Zapas stosu chmury", (d.stCloud || "–") + " B", d.stCloud && d.stCloud < 1024 ? "zle" : ""),
+            wiersz("Obciążenie rdzenia 0", d.cpu0 >= 0 ? d.cpu0 + " %" : "–"),
+            wiersz("Obieg pętli śr./maks.", (d.obSr / 1000).toFixed(2) + " / " + (d.obMax / 1000).toFixed(1) + " ms"),
+            wiersz("Obiegi pętli głównej", d.petla + " /s"),
+        ].join("\n");
+        $("d-net").innerHTML = [
+            wiersz("Adres IP", d.ip),
+            wiersz("Siła sygnału Wi-Fi", d.rssi ? d.rssi + " dBm" : "brak połączenia", d.rssi && d.rssi < -80 ? "uwaga" : ""),
+            wiersz("Kanał Wi-Fi", d.kanal),
+            wiersz("Broker MQTT", d.mqtt ? "połączono" : "brak połączenia", d.mqtt ? "" : "zle"),
+        ].join("\n");
+        $("d-sys").innerHTML = [
+            wiersz("Stan centrali", STANY[d.st] || d.st, d.st >= 1 && d.st <= 4 ? "zle" : ""),
+            wiersz("Poziom dostępu", "P" + d.poz),
+            wiersz("Wersja konfiguracji", "KONF v" + d.konf),
+            wiersz("Czasy T1 / T2", d.t1 + " s / " + d.t2 + " s"),
+            wiersz("Personel", d.pers ? "obecny" : "nieobecny"),
+            wiersz("Pamięć zdarzeń", d.zd + " / 20 w centrali, " + d.zdRazem + " od początku"),
+        ].join("\n");
+        $("d-pom").innerHTML = [
+            wiersz("Szyna 12 V", (d.sz || 0).toFixed(2) + " V", d.szOk ? "" : "zle"),
+            wiersz("Pomiar szyny", d.szOk ? "wiarygodny" : "niewiarygodny (przyjęto 12,7 V, usterka USZK. POM. SZYNY)", d.szOk ? "" : "uwaga"),
+            wiersz("Pomiary linii", d.pps + " /s"),
+            wiersz("Najdłuższy pomiar (zadanie pomiarowe)", d.pomMaxUs != null ? (d.pomMaxUs / 1000).toFixed(2) + " ms (okres 10 ms)" : "–", d.pomMaxUs > 8000 ? "zle" : ""),
+            wiersz("Zapas stosu zadania pomiarowego", d.stPom != null ? d.stPom + " B" : "–", d.stPom && d.stPom < 768 ? "zle" : ""),
+            wiersz("Kasowanie linii", d.kas ? "trwa (linie bez oceny)" : "nie"),
+        ].join("\n");
+        $("d-linie").innerHTML = (d.li || []).length ? d.li.map((l) => [
+            `<b>${esc(l.o)}</b>  ` + (l.bl ? "ZABLOKOWANA" : l.st),
+            wiersz("  Prąd (mediana)", l.I.toFixed(2) + " mA"),
+            wiersz("  Prąd (szybki)", l.If.toFixed(2) + " mA"),
+            wiersz("  Napięcie linii", l.U.toFixed(2) + " V"),
+            wiersz("  Napięcie na pinie", l.mv + " mV", l.mv <= 145 ? "uwaga" : ""),
+        ].join("\n")).join("\n\n") : "Brak aktywnych linii.";
+        $("d-we").innerHTML = (d.we || []).length ? d.we.map((w) =>
+            `<b>${esc(w.o)}</b>  ${esc(w.t)}  GPIO ${w.pin}  poziom ${w.lvl ? "wysoki" : "niski"}  ` + (w.bl ? "ZABLOKOWANE" : w.al ? "AKTYWNE" : "spoczynek")
+        ).join("\n") : "Brak aktywnych wejść.";
+        $("d-dso").innerHTML = [
+            wiersz("Moduł DSO", d.dso.aw ? "USTERKA: " + d.dso.awOp : "sprawny", d.dso.aw ? "zle" : ""),
+            wiersz("Odtwarzanie", d.dso.gra ? "trwa (" + (PRIO[d.dso.prio] || d.dso.prio) + ")" : "cisza"),
+        ].join("\n");
+        $("d-raw").textContent = JSON.stringify(d, null, 1);
+    }
+
+
+    // ---------------- TRENDY (v2.13) ----------------
+    // Historia z pakietow DIAG (co 2 s, do 10 min). Ocena: ok = w normie, uwaga = na granicy, zle = poza norma.
+    const HIST = 300, hist = {};
+    const linia = (o) => (dane.li || []).find((l) => l.o === o);
+    function progiLinii(d) { return [1.0, 2.8, 7.5]; }   // v2.15: przerwa / alarm / zwarcie (mA), jak w Config.h (centrala 4.3)
+    function ocenaLinii(v, d) { const [p, a, z] = progiLinii(d); return v < p ? ["zle", "PRZERWA"] : v < a ? ["ok", "DOZÓR"] : v < z ? ["zle", "ALARM"] : ["zle", "ZWARCIE"]; }
+    function mediana(a) { const b = a.filter((x) => x != null).slice().sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; }
+    const METRYKI = [
+        { k: "heap", t: "Wolna pamięć RAM", j: "KB", f: (d) => d.heap / 1024, prog: [40, 80], ocena: (v) => v < 40 ? ["zle", "MAŁO PAMIĘCI"] : v < 80 ? ["uwaga", "NA GRANICY"] : ["ok", "W NORMIE"],
+          dol: (d) => "najmniej od startu: " + (d.heapMin / 1024).toFixed(0) + " KB" },
+        { k: "cpu0", t: "Obciążenie rdzenia 0 (sieć, DSO, chmura)", j: "%", f: (d) => d.cpu0 >= 0 ? d.cpu0 : null, prog: [70, 90],
+          ocena: (v) => v == null ? ["brak", "BRAK DANYCH"] : v > 90 ? ["zle", "PRZECIĄŻONY"] : v > 70 ? ["uwaga", "DUŻE"] : ["ok", "W NORMIE"],
+          dol: () => "rdzeń 1 (logika) pracuje ciągle – patrz czas obiegu pętli" },
+        { k: "obMax", t: "Najdłuższy obieg pętli głównej", j: "ms", f: (d) => d.obMax / 1000, prog: [50, 500],
+          ocena: (v) => v > 500 ? ["zle", "PĘTLA BLOKOWANA"] : v > 50 ? ["uwaga", "WOLNE REAKCJE"] : ["ok", "W NORMIE"],
+          dol: (d) => "średni obieg: " + (d.obSr / 1000).toFixed(2) + " ms" },
+        { k: "petla", t: "Obiegi pętli głównej", j: "/s", f: (d) => d.petla, prog: [],
+          ocena: (v, h) => { const m = mediana(h); if (!m || h.length < 10) return ["ok", "ZBIERAM DANE"]; const r = v / m;
+                              return r < 0.5 ? ["zle", "DUŻO WOLNIEJ"] : r < 0.75 ? ["uwaga", "WOLNIEJ NIŻ ZWYKLE"] : r > 1.5 ? ["uwaga", "SZYBCIEJ NIŻ ZWYKLE"] : ["ok", "JAK ZWYKLE"]; },
+          dol: (d, h) => { const m = mediana(h); return m ? "zwykle (mediana): " + Math.round(m) + " /s" : ""; } },
+        { k: "rssi", t: "Sygnał Wi-Fi", j: "dBm", f: (d) => d.rssi || null, prog: [-80, -67],
+          ocena: (v) => v == null ? ["zle", "BRAK WI-FI"] : v < -80 ? ["zle", "SŁABY"] : v < -67 ? ["uwaga", "ŚREDNI"] : ["ok", "DOBRY"], dol: (d) => "kanał " + d.kanal },
+        { k: "sz", t: "Szyna 12 V", j: "V", f: (d) => d.sz, prog: [10.5, 11.5, 14.4],
+          ocena: (v, h, d) => !d.szOk ? ["zle", "POMIAR NIEWIARYGODNY"] : v < 10.5 ? ["zle", "ZA NISKIE"] : v < 11.5 ? ["uwaga", "NISKIE (AKUMULATOR?)"] : v > 14.4 ? ["uwaga", "ZA WYSOKIE"] : ["ok", "W NORMIE"] },
+        { k: "pps", t: "Pomiary linii (zadanie co 10 ms)", j: "/s", f: (d) => d.pps, prog: [90, 98],
+          ocena: (v, h, d) => d.kas ? ["uwaga", "KASOWANIE LINII"] : v < 90 ? ["zle", "ZA MAŁO"] : v < 98 ? ["uwaga", "MNIEJ NIŻ ZWYKLE"] : ["ok", "W NORMIE"] },
+        { k: "L1", t: "Prąd linii L1", j: "mA", f: () => { const l = linia("L1"); return l ? l.I : null; }, prog: (d) => progiLinii(d),
+          ocena: (v, h, d) => v == null ? ["brak", "NIEAKTYWNA"] : ocenaLinii(v, d), dol: () => { const l = linia("L1"); return l ? "napięcie linii " + l.U.toFixed(2) + " V" : ""; } },
+        { k: "L2", t: "Prąd linii L2", j: "mA", f: () => { const l = linia("L2"); return l ? l.I : null; }, prog: (d) => progiLinii(d),
+          ocena: (v, h, d) => v == null ? ["brak", "NIEAKTYWNA"] : ocenaLinii(v, d), dol: () => { const l = linia("L2"); return l ? "napięcie linii " + l.U.toFixed(2) + " V" : ""; } },
+    ];
+    let szerWykresu = 600;
+    function wykres(dane_, progi) {
+        const W = szerWykresu, H = 280, L = 52, B = 22, T = 10;
+        const v = dane_.filter((x) => x != null);
+        if (v.length < 2) return `<svg viewBox="0 0 ${W} ${H}"><text x="${W / 2}" y="${H / 2}" text-anchor="middle">zbieram dane…</text></svg>`;
+        let lo = Math.min(...v, ...progi), hi = Math.max(...v, ...progi);
+        if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+        const nieujemne = Math.min(...v, ...progi) >= 0;
+        const pad = (hi - lo) * 0.1; lo -= pad; hi += pad; if (nieujemne && lo < 0) lo = 0;
+        const X = (i) => L + (i / (HIST - 1)) * (W - L - 6), Y = (y) => T + (1 - (y - lo) / (hi - lo)) * (H - T - B);
+        const off = HIST - dane_.length;
+        let pts = "", sciezki = [];
+        dane_.forEach((y, i) => { if (y == null) { if (pts) sciezki.push(pts); pts = ""; } else pts += `${X(i + off).toFixed(1)},${Y(y).toFixed(1)} `; });
+        if (pts) sciezki.push(pts);
+        const zakres = hi - lo, miejsca = zakres < 2 ? 2 : zakres < 20 ? 1 : 0;
+        const f = (x) => x.toFixed(miejsca);
+        const siatka = [0, 0.25, 0.5, 0.75, 1].map((q) => { const y = lo + (hi - lo) * q; return `<line x1="${L}" x2="${W - 6}" y1="${Y(y)}" y2="${Y(y)}" stroke="#2c2c3e"/><text x="${L - 6}" y="${Y(y) + 3}" text-anchor="end">${f(y)}</text>`; }).join("");
+        const linie = progi.map((p) => `<line x1="${L}" x2="${W - 6}" y1="${Y(p).toFixed(1)}" y2="${Y(p).toFixed(1)}" stroke="#f1c40f" stroke-opacity=".6" stroke-dasharray="6 5" stroke-width="1.2"/>`).join("");
+        const osX = `<text x="${L}" y="${H - 2}">−10 min</text><text x="${(L + W) / 2}" y="${H - 2}" text-anchor="middle">−5 min</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">teraz</text>`;
+        return `<svg viewBox="0 0 ${W} ${H}">${siatka}${linie}${sciezki.map((p) => `<polyline points="${p}" fill="none" stroke="#3498db" stroke-width="2.5"/>`).join("")}${osX}</svg>`;
+    }
+    function zapiszProbke(d) {
+        for (const m of METRYKI) { const h = hist[m.k] || (hist[m.k] = []); h.push(m.f(d)); if (h.length > HIST) h.shift(); }
+        rysujTrendy(d);
+    }
+    const RADY = {
+        heap: "Mało wolnej pamięci RAM: zmniejsz bufory (MQTT, konsola) albo liczbę jednocześnie otwartych połączeń.",
+        cpu0: "Rdzeń 0 przeciążony: rzadziej wysyłaj telemetrię, wyłącz zbędne strony diagnostyki i konsoli.",
+        obMax: "Pętla główna bywa blokowana: sprawdź operacje czekające na DSO, LCD albo zapis do pamięci.",
+        rssi: "Słaby sygnał Wi-Fi: przenieś centralę bliżej routera albo zmień kanał.",
+        sz: "Napięcie szyny poza normą: sprawdź zasilacz i akumulator.",
+        pps: "Mało pomiarów linii: zadanie pomiarowe nie nadąża – sprawdź najdłuższy pomiar i obciążenie rdzenia 1.",
+        L1: "Linia L1 poza dozorem (przerwa, alarm albo zwarcie).", L2: "Linia L2 poza dozorem (przerwa, alarm albo zwarcie).",
+        petla: "Pętla główna działa inaczej niż zwykle – porównaj z czasem obiegu i obciążeniem rdzenia 0." };
+    function rysujWerdykt(oceny) {
+        const zle = oceny.filter((o) => o.kl === "zle"), uw = oceny.filter((o) => o.kl === "uwaga");
+        const kl = zle.length ? "zle" : uw.length ? "uwaga" : "ok";
+        const tekst = zle.length ? "są parametry poza normą" : uw.length ? "część parametrów na granicy normy" : "ESP32 ma zapas zasobów, wszystko w normie";
+        const rady = [...zle, ...uw].map((o) => RADY[o.k]).filter(Boolean);
+        $("werdykt").innerHTML = `<b>Ocena zasobów:</b> <span class="chip ${kl}">${kl === "ok" ? "W NORMIE" : kl === "uwaga" ? "NA GRANICY" : "POZA NORMĄ"}</span> ${tekst}` +
+            (rady.length ? `<ul>${[...new Set(rady)].map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : "");
+    }
+    let ostTrendD = null, resizeT = 0;
+    window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (ostTrendD) rysujTrendy(ostTrendD); }, 150); });
+    function rysujTrendy(d) {
+        ostTrendD = d;
+        const oceny = [];
+        const kont = $("trendy"), kol = getComputedStyle(kont).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+        szerWykresu = Math.max(300, Math.floor((kont.clientWidth - 16 * (kol - 1)) / kol) - 38);
+        kont.innerHTML = METRYKI.map((m) => {
+            const h = hist[m.k] || [], v = h.length ? h[h.length - 1] : null;
+            const progi = typeof m.prog === "function" ? m.prog(d) : m.prog;
+            const [kl, opis] = m.ocena(v, h.slice(0, -1), d);
+            oceny.push({ k: m.k, kl });
+            const w = h.filter((x) => x != null), mn = w.length ? Math.min(...w) : null, mx = w.length ? Math.max(...w) : null;
+            const fmt = (x) => x == null ? "–" : Math.abs(x) >= 100 ? Math.round(x) : x.toFixed(m.j === "mA" || m.j === "V" ? 2 : 1);
+            return `<div class="tr"><div class="gora"><span class="tyt">${m.t}</span><span class="chip ${kl}">${opis}</span></div>
+                <div class="war">${fmt(v)}<small>${m.j}</small></div>${wykres(h, progi)}
+                <div class="dol"><span>min ${fmt(mn)} · maks ${fmt(mx)}</span><span>${m.dol ? esc(m.dol(d, h)) : ""}</span></div></div>`;
+        }).join("");
+        rysujWerdykt(oceny);
+    }
+
+    function stan() {
+        const el = $("stan");
+        if (!polaczony) el.innerHTML = `<span class="dot wait"></span>łączenie z brokerem…`;
+        else if (online === false) el.innerHTML = `<span class="dot err"></span>centrala OFFLINE`;
+        else if (online === true) el.innerHTML = `<span class="dot ok"></span>centrala online`;
+        else el.innerHTML = `<span class="dot wait"></span>połączono, czekam na status centrali`;
+    }
+    async function zadaj() {
+        try { await api("/api/diag", {}); } catch (e) { if (e.message !== "session") toast("Nie wysłano żądania: " + e.message); }
+    }
+    function polacz() {
+        client.connect({
+            useSSL: true, userName: mqttCfg.username, password: mqttCfg.password,
+            onSuccess: () => { polaczony = true; stan(); client.subscribe(topics.konsola); client.subscribe(topics.status); zadaj(); },
+            onFailure: () => { polaczony = false; stan(); setTimeout(polacz, 5000); },
+        });
+    }
+    function onMsg(m) {
+        if (m.destinationName === topics.status) { online = m.payloadString === "ONLINE"; stan(); return; }
+        if (m.destinationName !== topics.konsola) return;
+        for (const l of m.payloadString.split("\n")) {
+            if (!l.startsWith("DIAG {")) continue;
+            try { const o = JSON.parse(l.slice(5)); dane = Object.assign(dane, o); if (dane.fw) pokaz(dane); if (o.fw) zapiszProbke(dane); } catch (e) { console.error("DIAG:", e, l); }   // dwa wiersze: ogolne + wejscia
+        }
+    }
+    $("odswiez").addEventListener("click", zadaj);
+    // Centrala wysyla dane 60 s od zadania - odnawiamy co 45 s, gdy karta jest widoczna
+    setInterval(() => { if (!document.hidden && polaczony) zadaj(); }, 45000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && polaczony && Date.now() - ostPakiet > 5000) zadaj(); });
+
+    async function init() {
+        try {
+            const cfg = await api("/api/config?strona=diagnostyka");
+            mqttCfg = cfg.mqtt; topics = cfg.topics;
+            $("me").textContent = cfg.user.email + " (" + (cfg.user.roleName || cfg.user.role) + ")";
+            client = new Paho.MQTT.Client(mqttCfg.host, Number(mqttCfg.port), mqttCfg.path, "sap-diag-" + Math.random().toString(16).slice(2, 10));
+            client.onMessageArrived = onMsg;
+            client.onConnectionLost = () => { polaczony = false; stan(); setTimeout(polacz, 3000); };
+            polacz();
+        } catch (e) { if (e.message !== "session") toast("Błąd uruchomienia diagnostyki: " + e.message); }
+    }
+    document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
